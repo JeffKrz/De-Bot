@@ -1,0 +1,6 @@
+# Robot backups: contain Wi-Fi credentials, SSH keys and device identity
+/backup/
+
+__pycache__/
+*.pyc
+.DS_Store

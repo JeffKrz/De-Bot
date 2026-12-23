@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""WASD-Steuerung fuer den Deebot T9.   Start: python3 wasd/drive.py"""
+import argparse, hmac, json, os, secrets, shlex, subprocess, sys
+import threading, time, webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+COMMANDS = {"stop", "halt", "forward", "fast", "back", "left", "right",
+            "forward_left", "forward_right"}
+
+BOOT = """import os
+n, b = %d, b''
+while len(b) < n:
+    d = os.read(0, n - len(b))
+    if not d: raise SystemExit
+    b += d
+exec(compile(b, 'agent.py', 'exec'))"""
+
+
+class Robot:
+    """Haelt eine SSH-Verbindung zum Agenten offen und verbindet neu."""
+
+    def __init__(self, host, dry):
+        self.host, self.dry = host, dry
+        self.lock = threading.Lock()
+        self.proc = None
+        self.status = {"connected": False, "battery": None, "errors": None,
+                       "state": "stop", "blocked": None}
+        threading.Thread(target=self._run, daemon=True).start()
+        threading.Thread(target=self._ping, daemon=True).start()
+
+    def _start(self):
+        pipes = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        if self.dry:
+            return subprocess.Popen([sys.executable, "-u", str(HERE / "agent.py")],
+                                    env={**os.environ, "DEBOT_DRY": "1"}, **pipes)
+        # Agent ueber stdin schicken (Dropbear lehnt Kommandos ueber 9000 Zeichen ab)
+        code = (HERE / "agent.py").read_bytes()
+        remote = "python -u -c " + shlex.quote(BOOT % len(code))
+        proc = subprocess.Popen(
+            ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+             "-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=3",
+             self.host, remote], **pipes)
+        try:
+            proc.stdin.write(code)
+            proc.stdin.flush()
+        except OSError:
+            pass            # SSH gescheitert, _run versucht es erneut
+        return proc
+
+    def _run(self):
+        while True:
+            proc = self._start()
+            with self.lock:
+                self.proc = proc
+            for line in proc.stdout:
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if msg.get("ready"):
+                    self.status["connected"] = True
+                    print("Verbunden.", flush=True)
+                if "dry" in msg:
+                    print("  trocken:", msg["dry"], msg["params"], flush=True)
+                if "state" in msg:
+                    note = " (kein Signal vom Browser)" if msg.get("reason") == "kein Signal" else ""
+                    if msg.get("blocked"):
+                        note = f" (Sensor: {msg['blocked']})"
+                    print(time.strftime("%H:%M:%S"), msg["state"] + note, flush=True)
+                self.status.update({k: msg[k] for k in ("battery", "errors", "state", "blocked") if k in msg})
+            proc.wait()
+            self.status.update(connected=False, state="stop", blocked=None)
+            print("Keine Verbindung zum Roboter, neuer Versuch in 2 s ...", flush=True)
+            time.sleep(2)
+
+    def _ping(self):
+        while True:
+            time.sleep(5)
+            self.send("ping")
+
+    def send(self, cmd):
+        with self.lock:
+            try:
+                self.proc.stdin.write(cmd.encode() + b"\n")
+                self.proc.stdin.flush()
+            except (AttributeError, OSError, ValueError):
+                pass
+
+
+def make_handler(robot, port, token):
+    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    order = {"lock": threading.Lock(), "seq": 0}
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *_):
+            pass
+
+        def reply(self, code, body=b"", ctype="application/json"):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.headers.get("Host") not in hosts:
+                return self.reply(403)
+            if self.path != "/":
+                return self.reply(404)
+            page = (HERE / "index.html").read_text("utf-8").replace("__TOKEN__", token)
+            self.reply(200, page.encode(), "text/html; charset=utf-8")
+
+        def do_POST(self):
+            # Host + Token: fremde Webseiten sollen den Roboter nicht steuern koennen
+            body = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1000))
+            if (self.headers.get("Host") not in hosts
+                    or not hmac.compare_digest(self.headers.get("X-Token", ""), token)):
+                return self.reply(403)
+            if self.path == "/drive":
+                try:
+                    msg = json.loads(body)
+                    cmd, seq = msg["cmd"], float(msg["seq"])
+                except (ValueError, KeyError, TypeError):
+                    return self.reply(400)
+                if cmd not in COMMANDS:
+                    return self.reply(400)
+                with order["lock"]:
+                    if seq > order["seq"]:     # ueberholte Anfragen verwerfen
+                        order["seq"] = seq
+                        robot.send(cmd)
+            elif self.path != "/status":
+                return self.reply(404)
+            self.reply(200, json.dumps(robot.status).encode())
+
+    return Handler
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--host", default="deebot", help="SSH-Host (Standard: deebot)")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--dry-run", action="store_true", help="ohne Roboter, Befehle nur anzeigen")
+    ap.add_argument("--no-browser", action="store_true")
+    a = ap.parse_args()
+    token = secrets.token_urlsafe(16)
+    robot = Robot(a.host, a.dry_run)
+    server = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(robot, a.port, token))
+    server.daemon_threads = True
+    url = f"http://127.0.0.1:{a.port}/"
+    print(f"Steuerung: {url}   (Beenden mit Strg+C)", flush=True)
+    if not a.no_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        robot.send("halt")
+        time.sleep(0.5)
+
+
+if __name__ == "__main__":
+    main()
