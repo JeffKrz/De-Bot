@@ -10,7 +10,7 @@ body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:c
 #state{font-size:30px;font-weight:650;margin:0}
 #info{color:var(--dim);margin:4px 0 0;font-variant-numeric:tabular-nums}
 #info.bad{color:var(--bad)}
-.views{--h:max(200px,min(480px,calc(100vh - 450px),calc((100vw - 48px)/2.9)));display:flex;gap:12px;justify-content:center}
+.views{--h:max(200px,min(480px,calc(100vh - 560px),calc((100vw - 48px)/2.9)));display:flex;gap:12px;justify-content:center}
 .view{position:relative;height:var(--h);border-radius:14px;overflow:hidden;background:#0c0f0e;color:#aab3af;display:grid;place-items:center}
 #cam{width:calc(var(--h)*1.9)}#lidar{width:var(--h)}
 .view canvas{position:absolute;inset:0;width:100%;height:100%}
@@ -25,6 +25,11 @@ button{height:72px;border:1px solid var(--line);border-radius:14px;background:va
 button small{display:block;font-size:12px;font-weight:400;color:var(--dim)}
 button.on{background:var(--on);border-color:var(--on);color:#fff}button.on small{color:#fff}
 #stop{grid-column:1/-1;height:60px;font-size:18px;border-color:var(--bad);color:var(--bad)}
+.clean{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.clean button{height:44px;padding:0 16px;font-size:15px}
+.seg{display:flex;align-items:center;border:1px solid var(--line);border-radius:14px;background:var(--key);overflow:hidden}
+.seg span{padding:0 6px 0 16px;font-size:15px;font-weight:600}
+.seg button{border:0;border-radius:0;padding:0 12px;font-weight:500}
 .w{grid-column:2}.a{grid-column:1}
 .hint{color:var(--dim);font-size:14px;margin:0;max-width:460px}
 </style></head><body>
@@ -39,15 +44,21 @@ button.on{background:var(--on);border-color:var(--on);color:#fff}button.on small
 <button class="a" data-k="a">A<small>links</small></button>
 <button data-k="s">S<small>zurück</small></button>
 <button data-k="d">D<small>rechts</small></button>
-<button id="stop">Stopp (Leertaste)</button>
+<button id="stop">Alles stopp (Leertaste)</button>
 </div>
-<p class="hint">Taste gedrückt halten zum Fahren, loslassen zum Anhalten. Kurzes Tippen fährt ein kleines Stück. Umschalt + W fährt schneller, W + A und W + D fahren Kurven. C schaltet die Kamera um, L den Lidar.</p>
+<div class="clean">
+<button id="brush" aria-pressed="false">Bürsten</button>
+<div class="seg" role="group" aria-label="Saugen"><span>Saugen</span><button data-f="0">aus</button><button data-f="1">leise</button><button data-f="2">normal</button><button data-f="3">stark</button><button data-f="4">max</button></div>
+<div class="seg" role="group" aria-label="Wischen, Wassermenge"><span>Wischen</span><button data-m="0">aus</button><button data-m="1">1</button><button data-m="2">2</button><button data-m="3">3</button><button data-m="4">4</button></div>
+</div>
+<p class="hint">Taste gedrückt halten zum Fahren, loslassen zum Anhalten. Kurzes Tippen fährt ein kleines Stück. Umschalt + W fährt schneller, W + A und W + D fahren Kurven. C schaltet die Kamera um, L den Lidar, B die Bürsten, M das Wischen (1 bis 4 = Wassermenge), 0 bis 4 die Saugstufe. Die Leertaste schaltet alles aus.</p>
 <script>
 const TOKEN="__TOKEN__", $=s=>document.querySelector(s);
 const CODES={KeyW:"w",KeyA:"a",KeyS:"s",KeyD:"d",ArrowUp:"w",ArrowLeft:"a",ArrowDown:"s",ArrowRight:"d"};
 const LABEL={stop:"Steht",forward:"Vorwärts",fast:"Schnell vorwärts",back:"Rückwärts",left:"Dreht links",right:"Dreht rechts",forward_left:"Linkskurve",forward_right:"Rechtskurve"};
 const held=new Map();           // Quelle (Taste/Zeiger) -> w|a|s|d
 const BLOCK={bump:"Hindernis vorn: nur rückwärts möglich",cliff:"Absturzsensor: nur rückwärts möglich",lifted:"Roboter angehoben: Räder gesperrt"};
+const OFF={protect:"Motorschutz: Reinigung abgeschaltet",lifted:"Roboter angehoben: Reinigung abgeschaltet"};
 let shift=false, cmd="stop", seq=Date.now();
 
 function wanted(){
@@ -61,14 +72,30 @@ async function post(path,body){
   try{
     const r=await fetch(path,{method:"POST",keepalive:true,headers:{"X-Token":TOKEN},body:JSON.stringify(body||{}),signal:AbortSignal.timeout(2000)});
     if(r.status===403){show(null,"Seite neu laden (App wurde neu gestartet)");return}
-    show(await r.json());
+    const n=cleanSeq, j=await r.json(); show(j); if(path==="/clean"||n===cleanSeq&&!cleanBusy)showClean(j.clean);
   }catch(e){show(null,"App läuft nicht mehr")}
 }
+let water=1, clean=[0,0,0], cleanSeq=0, cleanBusy=0;       // Buersten, Saugstufe, Wasserstufe der Wischplatte
+function showClean(c){
+  clean=c;
+  if(c[2])water=c[2];
+  $("#brush").classList.toggle("on",!!c[0]); $("#brush").setAttribute("aria-pressed",!!c[0]);
+  for(const [k,n] of [["f",c[1]],["m",c[2]]])
+    document.querySelectorAll(`[data-${k}]`).forEach(b=>{const v=+b.dataset[k]===n;b.classList.toggle("on",v&&n>0);b.setAttribute("aria-pressed",v)});
+}
+async function setClean(i,v){
+  const c=[...clean]; c[i]=v; showClean(c); cleanSeq++; cleanBusy++;
+  await post("/clean",{brush:c[0],fan:c[1],mop:c[2]}); cleanBusy--;
+}
+$("#brush").onclick=e=>{e.currentTarget.blur();setClean(0,clean[0]?0:1)};
+document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{b.blur();setClean(2,+b.dataset.m)});
+document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{b.blur();setClean(1,+b.dataset.f)});
+function allOff(){halt();showClean([0,0,0]);cleanSeq++;post("/clean",{brush:0,fan:0,mop:0})}
 function show(s,err){
   const i=$("#info");
   const errs=s&&(s.errors||[]).filter(e=>e);
-  i.textContent=err||(!s.connected?"Keine Verbindung zum Roboter":s.blocked?BLOCK[s.blocked]:"Verbunden"+(s.battery!=null?` · Akku ${s.battery} %`:"")+(errs.length?` · Fehler ${errs.join(", ")}`:""));
-  i.className=err||!s.connected||s.blocked||errs.length?"bad":"";
+  i.textContent=err||(!s.connected?"Keine Verbindung zum Roboter":s.blocked?BLOCK[s.blocked]:s.clean_off?OFF[s.clean_off]:"Verbunden"+(s.battery!=null?` · Akku ${s.battery} %`:"")+(errs.length?` · Fehler ${errs.join(", ")}`:""));
+  i.className=err||!s.connected||s.blocked||s.clean_off||errs.length?"bad":"";
 }
 const send=(c=cmd)=>post("/drive",{cmd:c,seq:++seq});
 function update(){
@@ -79,11 +106,14 @@ function update(){
 function halt(){held.clear();shift=false;update();cmd="stop";send("halt")}
 
 addEventListener("keydown",e=>{
-  if(e.code==="Space"){e.preventDefault();if(!e.repeat)halt();return}
+  if(e.code==="Space"){e.preventDefault();if(!e.repeat)allOff();return}
   if(e.metaKey||e.ctrlKey||e.altKey){if(held.size)halt();return}   // macOS verschluckt sonst keyup
   if(e.key==="Shift"){shift=true;update();return}
   if(e.code==="KeyC"&&!e.repeat){camera.toggle();return}
   if(e.code==="KeyL"&&!e.repeat){lidar.toggle();return}
+  if(e.code==="KeyB"&&!e.repeat){setClean(0,clean[0]?0:1);return}
+  if(e.code==="KeyM"&&!e.repeat){setClean(2,clean[2]?0:water);return}
+  if(/^(Digit|Numpad)[0-4]$/.test(e.code)&&!e.repeat){setClean(1,+e.code.slice(-1));return}
   const k=CODES[e.code]; if(!k)return;
   e.preventDefault(); if(e.repeat)return;
   shift=e.shiftKey; held.set(e.code,k); update();
@@ -97,7 +127,7 @@ document.querySelectorAll("[data-k]").forEach(b=>{
   b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>{held.delete("p"+e.pointerId);update()};
   b.oncontextmenu=e=>e.preventDefault();
 });
-$("#stop").onpointerdown=halt;
+$("#stop").onpointerdown=allOff;
 addEventListener("blur",halt); addEventListener("pagehide",halt);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)halt()});
 setInterval(()=>{if(cmd!=="stop")send()},150);        // Lebenszeichen, sonst stoppt der Roboter

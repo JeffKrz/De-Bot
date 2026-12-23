@@ -43,8 +43,8 @@ To drive without lidar: ControlLds 1, wait 0.5 s, then `MC 06 01`.
 ## Brushes (tested)
 
 The IOTtest command `clean` with `{"act":"stop"}` ends the current firmware task and
-stops the brushes. It also aborts a running cleaning. Direct control
-(`/motor/ControlMotor`) has only been observed, not used.
+stops the brushes. It also aborts a running cleaning.
+Direct control of brushes, fan and mop plate: [cleaning.md](cleaning.md).
 
 ## Sensors
 

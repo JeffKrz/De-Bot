@@ -9,7 +9,8 @@
 #   - Stossfaenger, Absturzsensor und Anheben werden hier geprueft
 #
 # stdin:  ein Kommando pro Zeile: Schluessel aus SPEEDS, "stop" (losgelassen),
-#         "halt" (Notstopp, sofort), "ping", "lidar_on" oder "lidar_off"
+#         "halt" (Notstopp, sofort), "ping", "lidar_on" oder "lidar_off",
+#         "clean B S W": Buersten 0/1, Saugstufe 0-4, Wischplatte mit Wasserstufe 0-4
 # stdout: JSON-Statuszeilen
 import json, os, select, signal, struct, subprocess, sys, time
 
@@ -29,6 +30,8 @@ SPEEDS = {
     "forward_left":  (90, 190),
     "forward_right": (190, 90),
 }
+FAN = (0, 6000, 13000, 16000, 24000)      # aus, leise, normal, stark, maximal (Firmwarewerte)
+WATER = (0, 95, 80, 60, 59)              # Wischplatte aus, Wasserstufe 1-4 (Firmwarewerte)
 SENSORS = {0: "bump", 1: "lifted", 2: "cliff"}   # Typen aus onOffInfo/OnOffInfo
 
 
@@ -76,6 +79,8 @@ class Wheels(object):
 
     def __init__(self, name, sensors):
         self.active = {}
+        self.motors = [0] * 4              # Hauptbuerste, Seitenbuersten, Luefter, Wischplatte
+        self.fault = False                 # Motorschutz hat ausgeloest
         if DRY:
             return
         os.environ.update(ROS_MASTER_URI="http://localhost:11311", ROS_HOSTNAME="localhost",
@@ -121,16 +126,33 @@ class Wheels(object):
             def serialize(self, buff):
                 buff.write(struct.pack("<2sHI", b"MC", 0, len(self.data)) + self.data + b"\0")
 
+        class ControlMotor(genpy.Message):
+            _type = "motor/ControlMotor"
+            _md5sum = "8996f48ca99435163ff361bc18c06ab7"
+            _has_header = False
+            _full_text = ""
+            __slots__ = ["data"]
+            _slot_types = ["uint8[]"]
+
+            def serialize(self, buff):
+                buff.write(self.data)
+
         self.msg, self.lds_msg, self.sa_msg = SetWheelSpeed, ControlLds, SendSAData
+        self.motor_msg = ControlMotor
         rospy.core.configure_logging = lambda *a, **k: None   # keine Logdateien
         rospy.init_node(name, anonymous=True, disable_signals=True)
         self.pub = rospy.Publisher("/wheel/SetWheelSpeed", SetWheelSpeed, queue_size=5)
         self.lds = rospy.Publisher("/lds/ControlLds", ControlLds, queue_size=1) if sensors else None
         self.sa = rospy.Publisher("/protocol/SendSAData", SendSAData, queue_size=2) if sensors else None
+        self.motor = rospy.Publisher("/motor/ControlMotor", ControlMotor, queue_size=5)
         if sensors:
+            rospy.Subscriber("/motor/ControlMotor", rospy.AnyMsg, self._foreign)
+            rospy.Subscriber("/motor/MotorProtection", rospy.AnyMsg, self._protection)
             rospy.Subscriber("/onOffInfo/OnOffInfo", rospy.AnyMsg, self._sensors)
         end = time.time() + 10
+        # der eigene Empfaenger zaehlt bei motor mit, deshalb 2
         while (self.pub.get_num_connections() < 1
+               or self.motor.get_num_connections() < (2 if sensors else 1)
                or sensors and min(self.lds.get_num_connections(), self.sa.get_num_connections()) < 1):
             if time.time() > end:
                 raise RuntimeError("Radsteuerung /node nicht erreichbar")
@@ -140,6 +162,37 @@ class Wheels(object):
         n = struct.unpack("<I", m._buff[:4])[0]
         v = [struct.unpack("<BB", m._buff[4 + 2 * i:6 + 2 * i]) for i in range(n)]
         self.active = dict((SENSORS[t], x) for t, x in v if t in SENSORS and x)
+
+    def _foreign(self, m):
+        """Die Firmware schickt im Leerlauf "alles aus", sobald Buerstenstrom fliesst: erneut senden."""
+        d = m._buff
+        off = not any(struct.unpack("<H", d[i + 2:i + 4])[0] for i in range(4, len(d), 4))
+        if off and any(self.motors):
+            self.send_motors()
+
+    def _protection(self, m):
+        self.fault = True
+
+    def send_motors(self):
+        main, side, fan, mop = self.motors
+        # (Typ, Regelart, Wert); 4 = Wischplatte, 8 = Duftspender (bleibt aus)
+        v = [(0, 0, main), (1, 0, side), (3, 1, fan), (4, 4 if mop else 2, mop), (8, 2, 0)]
+        self.motor.publish(self.motor_msg(data=struct.pack("<I", len(v)) + b"".join(
+            struct.pack("<BBH", *x) for x in v)))
+
+    def clean(self, brush, fan, mop):
+        # leise laesst die Firmware auch die Hauptbuerste langsamer drehen
+        self.motors = [brush and (90 if fan == 1 else 120), brush and 90, FAN[fan], WATER[mop]]
+        if DRY:
+            out(dry="clean", params=self.motors)
+        else:
+            self.send_motors()
+
+    def clean_off(self):
+        self.clean(0, 0, 0)
+        if not DRY:
+            time.sleep(0.05)
+            self.send_motors()             # doppelt, falls gerade ein erneutes Senden lief
 
     def lidar_on(self):
         """Lidar starten. Die Firmware schaltet dabei den gemeinsamen Strom ein."""
@@ -182,6 +235,16 @@ class Wheels(object):
             if not DRY:
                 time.sleep(0.03)
 
+    def close(self):
+        """Beim ROS-Master abmelden, sonst sammeln sich dort tote Eintraege."""
+        if DRY:
+            return
+        import rospy
+        signal.signal(signal.SIGALRM, signal.SIG_DFL)
+        signal.alarm(3)                    # haengt der Master, trotzdem enden
+        time.sleep(0.2)                    # letzte Stopps noch hinausgehen lassen
+        rospy.signal_shutdown("Ende")
+
 
 def blocked(cmd, active):
     """Grund, warum cmd gerade nicht erlaubt ist, sonst None."""
@@ -204,8 +267,10 @@ def guard(fd):
         while os.read(fd[2], 1):
             pass
         w.stop()
+        w.clean_off()
         if not DRY:
             time.sleep(0.3)
+        w.close()
     finally:
         os._exit(0)
 
@@ -232,6 +297,7 @@ def main():
     wheels.quiet()
     cur = why = None
     lidar = lidar_want = False
+    clean, latched = (0, 0, 0), False      # latched: nach Schutzabschaltung erst "aus" abwarten
     last_line = last_drive = time.time()
     last_send = next_status = started = stop_at = 0
     buf = b""
@@ -251,6 +317,22 @@ def main():
                 for w in want:
                     if w in ("lidar_on", "lidar_off"):
                         lidar_want = w == "lidar_on"
+                    if w.startswith("clean "):
+                        try:
+                            b, f, m = [int(x) for x in w.split()[1:]]
+                        except ValueError:
+                            continue
+                        c = (int(b > 0), min(max(f, 0), 4), min(max(m, 0), 4))
+                        if not any(c):
+                            latched = wheels.fault = False
+                        if c != clean and not latched:
+                            if not any(clean):
+                                wheels.power_on()
+                            clean = c
+                            if any(c):
+                                wheels.clean(*c)
+                            else:
+                                wheels.clean_off()
                 want = [w for w in want if w in ("stop", "halt") or w in SPEEDS]
                 if want:
                     # nur das neueste zaehlt, ein Notstopp geht nie verloren
@@ -274,6 +356,10 @@ def main():
                                 wheels.power_on()
                             cur, started, last_send = w, now, now
                             wheels.set(*SPEEDS[w])
+            if any(clean) and (wheels.fault or "lifted" in wheels.active):
+                clean, latched = (0, 0, 0), True
+                wheels.clean_off()
+                out(clean_off="protect" if wheels.fault else "lifted")
             if cur:
                 reason = blocked(cur, wheels.active)
                 dead = now - last_drive > DEADMAN
@@ -301,8 +387,10 @@ def main():
         for s in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
             signal.signal(s, signal.SIG_IGN)   # Stopp nicht unterbrechen lassen
         wheels.stop()
+        wheels.clean_off()
         if query("getCleanInfo_V2").get("state") == "idle":
             wheels.lidar_off()                 # Strom wieder aus, wie im Leerlauf
+        wheels.close()
         os._exit(0)                            # Waechter stoppt danach nochmals
 
 

@@ -41,10 +41,13 @@ class Robot:
     def __init__(self, host, dry):
         self.host, self.dry = host, dry
         self.lidar = False              # gewuenschter Zustand des Lidars
+        self.clean = (0, 0, 0)          # Buersten 0/1, Saugstufe 0-4, Wischen 0-4
+        self.seen = 0                   # letzter Abruf durch die Seite
         self.lock = threading.Lock()
         self.proc = None
         self.status = {"connected": False, "battery": None, "errors": None,
-                       "state": "stop", "blocked": None}
+                       "state": "stop", "blocked": None,
+                       "clean": self.clean, "clean_off": None}
         threading.Thread(target=self._run, daemon=True).start()
         threading.Thread(target=self._ping, daemon=True).start()
 
@@ -70,6 +73,9 @@ class Robot:
                     print("Verbunden.", flush=True)
                 if "dry" in msg:
                     print("  trocken:", msg["dry"], msg["params"], flush=True)
+                if msg.get("clean_off"):
+                    print(time.strftime("%H:%M:%S"), "Reinigung aus:", msg["clean_off"], flush=True)
+                    self.set_clean((0, 0, 0), msg["clean_off"])
                 if "state" in msg:
                     note = " (kein Signal vom Browser)" if msg.get("reason") == "kein Signal" else ""
                     if msg.get("blocked"):
@@ -78,18 +84,27 @@ class Robot:
                 self.status.update({k: msg[k] for k in ("battery", "errors", "state", "blocked") if k in msg})
             proc.wait()
             self.status.update(connected=False, state="stop", blocked=None)
+            self.set_clean((0, 0, 0))           # nach einem Abbruch nicht von selbst anlaufen
             print("Keine Verbindung zum Roboter, neuer Versuch in 2 s ...", flush=True)
             time.sleep(2)
 
     def _ping(self):
         while True:
             time.sleep(5)
+            if any(self.clean) and time.monotonic() - self.seen > 6:
+                print(time.strftime("%H:%M:%S"), "Reinigung aus: Seite nicht offen", flush=True)
+                self.set_clean((0, 0, 0))
             # wiederholt den Zustand, falls der Agent neu gestartet ist
             self.send("lidar_on" if self.lidar else "lidar_off")
 
     def set_lidar(self, on):
         self.lidar = on
         self.send("lidar_on" if on else "lidar_off")
+
+    def set_clean(self, values, why=None):
+        self.clean = tuple(values)
+        self.status.update(clean=self.clean, clean_off=why)
+        self.send("clean %d %d %d" % self.clean)
 
     def send(self, cmd):
         with self.lock:
@@ -205,6 +220,7 @@ def make_handler(robot, streams, port, token):
             if (self.headers.get("Host") not in hosts
                     or not hmac.compare_digest(self.headers.get("X-Token", ""), token)):
                 return self.reply(403)
+            robot.seen = time.monotonic()
             if self.path == "/drive":
                 try:
                     msg = json.loads(body)
@@ -217,6 +233,15 @@ def make_handler(robot, streams, port, token):
                     if seq > order["seq"]:     # ueberholte Anfragen verwerfen
                         order["seq"] = seq
                         robot.send(cmd)
+            elif self.path == "/clean":
+                try:
+                    msg = json.loads(body)
+                    v = [msg["brush"], msg["fan"], msg["mop"]]
+                except (ValueError, KeyError, TypeError):
+                    return self.reply(400)
+                if v[0] not in (0, 1) or v[1] not in range(5) or v[2] not in range(5):
+                    return self.reply(400)
+                robot.set_clean(v)
             elif self.path in streams:
                 try:
                     after = int(json.loads(body)["after"])
@@ -256,6 +281,7 @@ def main():
         pass
     finally:
         robot.send("halt")
+        robot.set_clean((0, 0, 0))
         time.sleep(0.5)
 
 
