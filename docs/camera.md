@@ -55,6 +55,12 @@ every later `decode()` fail with "Invalid image request." until the page was rel
 The page draws with `createImageBitmap` on a canvas instead and skips bad frames
 (tested in headless Firefox with broken frames injected).
 
+**"Kamera wird schon benutzt":** `/dev/video0` has one user at a time. An orphaned
+`v4l2-ctl` can block it: a child of Python inherits an ignored SIGPIPE and keeps
+running when its reader is gone. `camera.py` therefore restores SIGPIPE, sets
+PR_SET_PDEATHSIG and kills leftovers of dead runs at start (tested with SIGKILL).
+Find the owner: `ps -ef | grep v4l2-ctl` (parent 1 = orphan).
+
 ## Limits
 
 - Only one user at a time. Do not run the live picture during a stock cleaning: both

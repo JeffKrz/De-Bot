@@ -5,7 +5,7 @@ Liest die Frontkamera (rkisp1, /dev/video0) ueber v4l2-ctl, regelt die Belichtun
 schreibt JPEGs nach stdout: 4 Byte Laenge (big endian) + Daten. Beginnen die Daten mit
 "{", ist es eine Fehlermeldung als JSON. Endet, sobald stdin geschlossen wird.
 """
-import ctypes as C, fcntl, json, math, os, select, signal, struct, subprocess, sys, time
+import ctypes as C, fcntl, glob, json, math, os, select, signal, struct, subprocess, sys, time
 
 W, H = 640, 480                             # Ausgabe des ISP (Sensor: 1280x960)
 X0, Y0, CW, CH = 16, 120, 608, 320          # sichtbarer Teil, Rest ist Gehaeuserand (Vielfache von 16)
@@ -14,6 +14,9 @@ TARGET = 85.0                               # gewuenschte mittlere Helligkeit
 SENSOR = "/dev/v4l-subdev2"
 EXPOSURE, VBLANK, AGAIN = 0x00980911, 0x009e0901, 0x009e0903
 MAX_LINES = 2000                            # mit VBLANK 1040: 15 Bilder/s
+
+
+FIFO = "/tmp/wasd-cam-"                      # + PID
 
 
 def send(data):
@@ -118,9 +121,42 @@ class Jpeg:
         return C.string_at(self.out, self.outn.value)
 
 
+def cmdline(pid):
+    try:
+        with open("/proc/%s/cmdline" % pid) as f:
+            return f.read().split("\0")
+    except IOError:
+        return []
+
+
+def sweep():
+    """Reste abgestuerzter Laeufe: v4l2-ctl beenden, dessen camera.py nicht mehr lebt."""
+    for fifo in glob.glob(FIFO + "*"):
+        if any("camera.py" in a for a in cmdline(fifo[len(FIFO):])):
+            continue
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            if "--stream-to=" + fifo in cmdline(pid):
+                os.kill(int(pid), signal.SIGKILL)
+                time.sleep(0.3)
+        os.unlink(fifo)
+
+
+def child():
+    """Im Kindprozess: mit camera.py sterben, auch bei SIGKILL."""
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)       # Python vererbt sonst "ignorieren"
+    C.CDLL(None).prctl(1, signal.SIGKILL)               # PR_SET_PDEATHSIG
+
+
+def bye(*_):
+    sys.exit(0)
+
+
 def main():
+    for s in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT, signal.SIGALRM):
+        signal.signal(s, bye)                           # damit finally aufraeumt
+    sweep()
     size = W * H * 3 // 2
-    fifo = "/tmp/wasd-cam-%d" % os.getpid()
+    fifo = FIFO + str(os.getpid())
     os.mkfifo(fifo, 0o600)
     exp = cam = None
     try:
@@ -131,7 +167,10 @@ def main():
                 ["v4l2-ctl", "-d", "/dev/video0",
                  "--set-fmt-video=width=%d,height=%d,pixelformat=NV12" % (W, H),
                  "--stream-mmap=3", "--stream-to=" + fifo],
-                stdin=null, stdout=null, stderr=null)
+                stdin=null, stdout=null, stderr=null, preexec_fn=child)
+        time.sleep(0.3)
+        if cam.poll() is not None:          # nicht am Sensor drehen, wenn ihn ein anderer nutzt
+            return send(json.dumps({"error": "Kamera wird schon benutzt"}).encode())
         exp = Exposure()
         frame = bytearray(size)
         view, jpeg = memoryview(frame), Jpeg(frame)
@@ -143,7 +182,7 @@ def main():
                 if 0 in ready and not os.read(0, 100):
                     return
                 if not ready:
-                    send(json.dumps({"error": "Kamera belegt oder nicht bereit"}).encode())
+                    send(json.dumps({"error": "Kamera liefert keine Bilder"}).encode())
                     return
                 if fd in ready:
                     part = os.read(fd, min(65536, size - got))
@@ -153,7 +192,7 @@ def main():
             y = frame[Y0 * W:(Y0 + CH) * W:53]
             exp.update(sum(y) / float(len(y)))
     finally:
-        if cam:
+        if cam and cam.poll() is None:
             cam.kill()
             cam.wait()
         if exp:
