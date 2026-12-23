@@ -1,8 +1,8 @@
 # Towards our own firmware
 
 Goal: the robot runs without the Ecovacs app and servers. Status 2026-12-23.
-Everything here is read from the robot (scripts, processes, ROS graph); **none of the
-switch-off steps has been tried yet**.
+Read from the robot (scripts, processes, ROS graph). **Stage 1 is built and was tried
+idle**: [debot.md](debot.md) replaces `medusa`; a real cleaning run is still to do.
 
 ## What the stock firmware consists of
 
@@ -30,14 +30,16 @@ brings the original back. Catches: `dog.sh` kills `medusa` when it does not answ
 
 ## To find out before stage 1
 
-1. Full backup of p1 to p9. So far only `/data` is saved. p3, p4 (lidar/camera tables)
-   and p5 (device data) are specific to this robot and cannot be replaced.
+1. ~~Full backup of p1 to p9.~~ Done 2026-12-23, see [backup.md](backup.md).
 2. Way back: start the second slot (p6/p7) once, and test UART access. `boot_cnt.sh`
    writes a counter to `sys` at every boot; its meaning for the fallback is unknown.
 3. Does `deebot` clean, dock and charge without `medusa`? Which commands does it need
    (`/task/WorkManage`, `/setting/SettingManage`, `/map/...`, `/wifimsg/wifimsg`)?
-4. Local jobs of `medusa`: keys, clock, Wi-Fi setup, AI obstacle detection.
-5. Reading the stock map, rooms and position (`/map/CompressMap`, `/map/SpotAreas`).
+   Commands: known, see [medusa.md](medusa.md). `deebot` keeps running and accepts
+   settings and stop; **cleaning, docking and charging still to be tested**.
+4. Local jobs of `medusa`: clock and voice prompts are replaced (prompts untested); keys
+   not checked; Wi-Fi setup and AI obstacle detection have no replacement.
+5. ~~Reading the stock map, rooms and position.~~ Done, see [medusa.md](medusa.md).
 
 ## To find out before stage 2
 

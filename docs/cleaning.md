@@ -55,6 +55,78 @@ the plate (tested; the firmware uses it in a few states, meaning of the differen
 - Writing `MA` frames to `/protocol/SendSAData` does not work: the hardware node
   compares the echo and restores its own values at once.
 
+## Mop plate while returning to the station (patch in memory only, tested once)
+
+Read 2026-12-23 from `liberos_node_task_manager.so` (sha256 `1f8ef375...`, same on the robot)
+and `liberos_node_return.so`.
+
+The firmware runs the mop plate on purpose while it returns and searches:
+
+1. Docking (work type 5, working) sets motor mode 2, `MOTOR_CONTROL_TYPE_RETURN`: main brush 0,
+   side brushes 50, fan 0. With the ultra water box (type 2) the plate runs **with the set water
+   level**, so it pumps water too.
+2. `MonitorUltraWaterBox()` in the return module reports on `task/chargereport` (`u8` type 0, `u8`
+   event, `u32` distance): event 0 = plate off, 2 = plate on. It starts with on, and sends
+   off only when it sees the station's signals (held about 5 s), an obstacle closer than about
+   30 cm with the 3D station, or on the charger. No station signal: the plate stays on.
+3. `setMotorControl()` already has a branch "plate off" for mode 2, used after event 0.
+
+**Smallest change: always take that branch.** One instruction, file offset = address:
+
+| Address in `liberos_node_task_manager.so` | Original | New |
+|---|---|---|
+| `0x1bc340` | `40 0f 00 54` (`b.eq 0x1bc528`) | `7a 00 00 14` (`b 0x1bc528`) |
+
+Only mode 2 gets there; cleaning (mode 1) is untouched. The original bytes were found at this place
+in the running process.
+
+**State 2026-12-23:** written into the memory of the running `deebot` (PID 24324) through
+`/proc/<pid>/mem`, robot idle in the station; read back correctly, `deebot` kept running and
+answering. The file on the robot is unchanged; a restart of `deebot` or a reboot removes the patch.
+
+**Recorded on one drive back (43 s, robot started from idle, not from a cleaning run):** the return
+module asked for the plate twice (event 2, for 9 s and 13 s), `/motor/ControlMotor` kept it off
+(`4:2/0`) with side brushes at 50, and the plate current never exceeded 300. The room cleaning
+started afterwards switched the plate on (`4:3/848`), so cleaning still gets it.
+**Not tested yet:** return after a longer cleaning run, a long search without station signal, alerts.
+
+- Not covered: some alerts during docking switch to mode 5 (`WARNING`), which runs the plate too.
+- The plate cannot be lifted: the wet pad is still dragged over the floor.
+- The system partition is read only. For a trial, write the 4 bytes into the memory of `deebot`
+  (gone when `deebot` restarts). Permanent: patched copy in `/data`, bind mounted over
+  the original. `/data/autostart/*.sh` runs **after** `deebot` has started, so the script has to
+  patch the running process as well or restart `deebot` once.
+- Rejected: publishing event 0 ourselves (the return module repeats its own event about every
+  200 ms) and water box type or level settings (no "off" level; would also affect cleaning).
+- Alternative without touching `deebot`: debot watches `/motor/ControlMotor` and answers "main 0,
+  side 50, fan 0, plate on" with the same message and plate off. The plate twitches briefly
+  each time, and it works only while debot runs.
+
+## Quiet drive (built in debot, only partly tested)
+
+[debot/quiet.py](../debot/quiet.py), since 2026-12-23. Brushes, fan and mop plate stay off on the way
+to the chosen rooms or zone, and on the whole way back to the station.
+
+- How: debot listens to `/motor/ControlMotor` and answers each "on" from `deebot` with "all off". Once
+  the position is inside a target (two readings, 0.5 s apart) it sends the last message of
+  `deebot` again. After a pause the drive is not quiet again; after a stop nothing is switched on.
+- Full cleaning again at once when: the rooms cannot be read, `deebot` changes to another task (for
+  example a new map), or the target is not reached within 5 min.
+- Limits: short twitch when a motor is switched on; only while debot runs; with several rooms only
+  the drive to the first one; not for "clean everything". If debot dies on the way, the motors stay
+  off until `deebot` sends the next motor message.
+- Why not a patch as for the return: motor mode 1 covers the whole cleaning task and has no branch
+  for "on the way". `libDeebot.so` has a pump state (`robot_get_pump_ctl()`, sent as
+  `task/TaskStateReport` type 4) that the motor control ignores; its meaning is unknown.
+- **Recorded 2026-12-23, start in the living room, room 1 (kitchen):** no current on side brushes and
+  plate although `deebot` switched everything on; the same on the two ways back. The robot never
+  reached the room: after 5.5 s `deebot` went to docking (work cause 7) without a command from
+  the app. Its log shows why: no path from the living room to the kitchen
+  (`searchPathToCustomRoom`, `astarFindDestinnation - fail`, `robot_get_clean_state 2`). The owner says
+  they intervened, how is not recorded. A link to the quiet drive was not found, but not ruled out.
+- **Full test still open:** drive to a room, motors on at arrival, way back after cleaning.
+- The 4 byte patch above is not needed for this; it only avoids the twitch of the plate.
+
 ## Checking that a motor runs
 
 `/motor/MotorCurrent` (md5 `9315d98a2bebeaf27f1848006d18100f`): uint32 count, then

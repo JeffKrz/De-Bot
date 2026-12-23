@@ -148,16 +148,16 @@ Wi‑Fi comes up and `autostart.sh` starts `telnetd`.
 
 ## 6. Verifying wireless root
 
-Find the robot on the LAN (host `desktop` is `10.0.1.24/22`) and connect:
+Find the robot on the LAN (replace `192.168.1` with your network) and connect:
 
 ```bash
-# scan the local /22 for an open telnet port
-for net in 10.0.0 10.0.1 10.0.2 10.0.3; do
+# scan the local network for an open telnet port
+for net in 192.168.1; do
   for i in $(seq 1 254); do (nc -z -w1 $net.$i 23 2>/dev/null && echo "open $net.$i") & done
 done; wait
-# -> open 10.0.1.3
+# -> open <robot-ip>
 
-telnet 10.0.1.3        # immediate root shell, no login
+telnet <robot-ip>        # immediate root shell, no login
 ```
 
 Verified over the network:
@@ -166,14 +166,14 @@ Verified over the network:
 id        -> uid=0(root) gid=0(root)
 uname -a  -> Linux deboot 4.4.185 ... aarch64
 hostname  -> deboot
-ip        -> 10.0.1.3 (DHCP, may change)
+ip        -> <robot-ip> (DHCP, may change)
 ```
 
 The UART console remains as a recovery fallback.
 
 ## 7. Current state
 
-- ✅ Persistent **wireless root** over telnet (`telnet 10.0.1.3`), survives reboot.
+- ✅ Persistent **wireless root** over telnet (`telnet <robot-ip>`), survives reboot.
 - ✅ UART 115200 fallback via `desktop:/dev/ttyUSB0`.
 - ⚠️ Access is **unauthenticated and unencrypted** on the LAN.
 
@@ -249,7 +249,7 @@ case "$1" in
 esac
 ```
 
-Verified: `ssh root@10.0.1.3` from both desktop and Mac → `uid=0(root)`, `deboot`.
+Verified: `ssh root@<robot-ip>` from both desktop and Mac → `uid=0(root)`, `deboot`.
 
 > Note: the server process is `dropbearmulti` (argv[0]), so stop it with
 > `killall dropbearmulti`, not `killall dropbear`.

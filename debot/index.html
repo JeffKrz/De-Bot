@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:,">
+<title>Deebot</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f4f2;--card:#fff;--fg:#1c211f;--dim:#5d6662;--line:#d3d8d5;--on:#13795b;--onfg:#fff;--bad:#b3261e;--floor:#dfe5e1;--wall:#4a5550;--room:#13795b;--zone:#b26a00;--path:#5b7f72}
+@media(prefers-color-scheme:dark){:root{--bg:#151917;--card:#1f2522;--fg:#e8ecea;--dim:#9ba5a0;--line:#38413d;--on:#3cb08b;--onfg:#0d1512;--bad:#f2867e;--floor:#2c3531;--wall:#a3aea9;--room:#3cb08b;--zone:#f0a63c;--path:#86a99b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:16px 16px calc(24px + env(safe-area-inset-bottom));display:grid;gap:16px}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) 380px;align-items:start}header,#msg{grid-column:1/-1}}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
+h1{font-size:26px;line-height:1.2;margin:0}h2{font-size:16px;margin:0 0 10px}
+#sub{margin:4px 0 0;min-height:1.45em;color:var(--dim)}#bat{font-size:20px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+#msg{margin:0;color:var(--bad);font-weight:600}#msg:empty{display:none}
+.map{position:relative;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+canvas{display:block;width:100%;height:min(58vh,560px);touch-action:pan-y}
+.map.draw canvas{touch-action:none;cursor:crosshair}
+.map>p:not(.static){position:absolute;inset:0;margin:0;display:grid;place-items:center;color:var(--dim);padding:24px;text-align:center}
+[hidden]{display:none!important}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:12px;border-top:1px solid var(--line);align-items:center}
+button,select,input{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer;font-weight:500}
+button.go{background:var(--on);border-color:var(--on);color:var(--onfg);font-weight:650;flex:1 1 180px}
+button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:var(--onfg)}
+:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+.side{display:grid;gap:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px}
+.row+.row{border-top:1px solid var(--line)}
+.row small{display:block;color:var(--dim)}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:4px 0 14px}
+.seg button{border:0;border-radius:0;padding:0 4px}.seg button+button{border-left:1px solid var(--line)}
+.seg button:focus-visible{outline-offset:-3px}
+.lab{color:var(--dim);font-size:14px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--on);flex:none}
+#edit>.row{border-top:1px solid var(--line);margin-top:14px;padding-top:8px}
+.cam{margin-top:16px}.cam .bar{border-top:0;justify-content:space-between}.cam h2{margin:0}
+#pic{height:auto;aspect-ratio:608/320;filter:url(#wb);background:#000;touch-action:auto}#cammsg{margin:0;padding:0 16px 16px;color:var(--dim)}#cammsg:empty{display:none}
+.two{display:flex;gap:8px;margin:4px 0 14px}.two input{flex:1}
+input[type=time],input[type=text]{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-width:0}
+.job{border-top:1px solid var(--line);padding:12px 0}.job:first-child{border:0;padding-top:0}
+.days,.rooms{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.days button,.rooms button{min-width:42px;padding:0 10px}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:340px;margin:0 auto 14px}
+.pad button{min-height:64px;font-size:24px;padding:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.pad button.held{background:var(--on);border-color:var(--on);color:var(--onfg)}#halt{font-size:16px;font-weight:650;border-color:var(--bad);color:var(--bad)}
+#manual{display:none}.manual #manual{display:block}.manual .side>section:not(#manual),.manual #mapbox .bar{display:none}
+#manual header{align-items:center;margin-bottom:12px}#manual h2{margin:0}#drivemsg{min-height:1.45em;margin:0 0 10px;text-align:center;color:var(--dim)}#drivemsg.warn{color:var(--bad);font-weight:600}
+@media(max-width:899px){.manual #map{height:40vh}.manual .left{display:contents}.manual .cam{order:1;margin:0}.manual .side{order:2}.manual #mapbox{order:3}}
+@media(pointer:coarse){.keys{display:none}}
+.quiet{color:var(--dim);margin:0}
+</style></head><body><main>
+<header><div><h1 id="state" role="status">Verbinde …</h1><p id="sub"></p></div><div id="bat"></div></header>
+<p id="msg" role="alert"></p>
+<div class="left"><div class="map" id="mapbox"><canvas id="map" role="img" aria-label="Karte der Wohnung mit Räumen und Position des Roboters"></canvas><p id="mapmsg">Karte wird geladen …</p>
+<div class="bar"><button class="go" id="go"></button><button id="pause">Pause</button><button id="stop">Stopp</button><button id="dock">Zur Station</button><button id="zone" aria-pressed="false">Bereich zeichnen</button><button id="openman">Manuell steuern</button></div>
+<div class="bar" id="roombar" hidden></div></div>
+<div class="map cam"><div class="bar"><h2>Kamera</h2><button id="cam" aria-pressed="false">Live-Bild an</button></div><p id="cammsg" class="static" role="status"></p><canvas id="pic" width="608" height="320" role="img" aria-label="Live-Bild der Frontkamera" hidden></canvas></div></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="wb" color-interpolation-filters="sRGB" x="0" y="0" width="1" height="1"><feColorMatrix id="wbm" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0"/></filter></svg>
+<div class="side">
+<section id="manual"><header><h2>Manuelle Steuerung</h2><button id="closeman">Beenden</button></header>
+<p id="drivemsg" role="status"></p>
+<div class="pad"><span></span><button data-k="w" aria-label="Vorwärts">▲</button><span></span><button data-k="a" aria-label="Links drehen">◀</button><button id="halt">Halt</button><button data-k="d" aria-label="Rechts drehen">▶</button><button data-k="shift" aria-pressed="false" style="font-size:16px">Schnell</button><button data-k="s" aria-label="Rückwärts">▼</button><span></span></div>
+<label class="row"><span>Bürsten</span><input type="checkbox" id="mbrush"></label>
+<span class="lab" id="l4">Saugen</span><div class="seg" role="group" aria-labelledby="l4" data-m="1"><button data-v="0">Aus</button><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button></div>
+<span class="lab" id="l5">Wischen, Wassermenge</span><div class="seg" role="group" aria-labelledby="l5" data-m="2"><button data-v="0">Aus</button><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button></div>
+<p class="quiet">Tasten gedrückt halten. <span class="keys">Auch W A S D oder Pfeile, Umschalt für schnell, Leertaste für Halt. </span>Treppen und niedrige Hindernisse bitte selbst im Blick behalten.</p></section>
+<section id="edit"><h2 id="edith">Räume</h2><div id="editor"></div>
+<label class="row"><span>Eigene Werte je Raum verwenden<small>Sonst gelten überall die Werte unter „Reinigung“</small></span><input type="checkbox" data-key="byroom"></label></section>
+<section><h2>Reinigung</h2>
+<span class="lab" id="l1">Saugkraft</span><div class="seg" role="group" aria-labelledby="l1" data-key="fan"><button data-v="0">Leise</button><button data-v="1">Normal</button><button data-v="2">Stark</button><button data-v="3">Max</button></div>
+<span class="lab" id="l2">Wassermenge beim Wischen</span><div class="seg" role="group" aria-labelledby="l2" data-key="water"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button></div>
+<span class="lab" id="l3">Durchgänge</span><div class="seg" role="group" aria-labelledby="l3" data-key="count"><button data-v="1">Einmal</button><button data-v="2">Zweimal</button></div>
+<label class="row"><span>Auf Teppich stärker saugen</span><input type="checkbox" data-key="carpet"></label>
+<label class="row"><span>Nach dem Laden weiterreinigen</span><input type="checkbox" data-key="resume"></label>
+</section>
+<section><h2>Zeitplan</h2><div id="plan"></div><button id="addjob">Termin hinzufügen</button><p class="quiet" id="job" hidden></p></section>
+<section><h2>Verschleiß</h2><div id="parts"></div><div class="row"><span>Bisher gereinigt<small id="total"></small></span><button id="find">Roboter suchen</button></div></section>
+</div></main>
+<script>
+const $=s=>document.querySelector(s),el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e};
+const TASK={auto:"Reinigt die Wohnung",rooms:"Reinigt Räume",zone:"Reinigt einen Bereich",dock:"Fährt zur Station",remote:"Wird ferngesteuert",ai:"Reinigt gezielt"};
+const DAYS=["Mo","Di","Mi","Do","Fr","Sa","So"],PART={brush:"Hauptbürste",side:"Seitenbürsten",filter:"Filter"};
+let S=null,M=null,trace=[],sel=new Set(),zone=null,drawing=false,cutting=false,cut=null,busyEdit=false,view=null,live=false;
+
+async function send(m,quiet){
+  try{
+    const r=await fetch("/api/cmd",{method:"POST",headers:{"Content-Type":"application/json","X-Debot":"1"},body:JSON.stringify(m)});
+    const j=await r.json();if(!r.ok)throw Error(j.error);
+    say("");return true;
+  }catch(e){say(e instanceof TypeError?"Der Roboter ist nicht erreichbar.":e.message);return false}
+}
+let note="";function say(t){note=t;top_()}
+function top_(){
+  const errs=S&&S.errors.length?S.errors.join(", "):"";$("#msg").textContent=[errs,note].filter(Boolean).join(" · ");
+}
+const room=id=>M.rooms.find(r=>r.id===id),name=id=>room(id)?.name||"Raum "+(id+1);
+
+function show(){
+  const on=live&&S&&S.online,busy=on&&S.state==="working",paused=on&&S.state==="paused";
+  $("#state").textContent=!live?"Keine Verbindung":!on?"Roboter startet …":paused?"Pause":busy?(TASK[S.task]||"Arbeitet"):S.charge==="charging"?"Lädt":S.docked?"In der Station":"Bereit";
+  $("#bat").textContent=on&&S.battery!=null?S.battery+" %":"";
+  const free=!busy&&!paused;
+  if(on&&S.manual.on)$("#state").textContent="Wird von Hand gesteuert";
+  $("#sub").textContent=!on?"":!free?"":S.charge==="error"?"Fehler beim Laden":S.docked?"":S.located?"":"Position in der Karte noch unbekannt";
+  const rooms=[...sel];
+  $("#go").textContent=paused?"Weiter":zone?"Bereich reinigen":rooms.length===1?name(rooms[0])+" reinigen":rooms.length?rooms.length+" Räume reinigen":"Alles reinigen";
+  $("#go").disabled=!on||busy;$("#pause").disabled=!busy||S.task==="dock";$("#stop").disabled=!on||free;
+  $("#dock").disabled=!on||S.docked||(busy&&S.task==="dock");$("#zone").disabled=!on||!M||!free||cutting;$("#go").disabled||=cutting;
+  $("#zone").textContent=zone?"Bereich verwerfen":drawing?"Zeichnen abbrechen":"Bereich zeichnen";$("#zone").setAttribute("aria-pressed",drawing||!!zone);
+  $("#openman").disabled=!on||!free||cutting||S.manual.on&&!mine;manual_();$("#mapbox").classList.toggle("draw",drawing||cutting);top_();
+  if(!S)return;
+  document.querySelectorAll(".seg[data-key]").forEach(g=>g.querySelectorAll("button").forEach(b=>{b.setAttribute("aria-pressed",S.settings[g.dataset.key]===+b.dataset.v);b.disabled=!on}));
+  document.querySelectorAll("input[data-key]").forEach(i=>{i.checked=!!S.settings[i.dataset.key];i.disabled=!on});
+  $("#total").textContent=S.total?`${S.total.count} Mal, ${S.total.hours} Stunden, ${S.total.area} m²`:"";
+  once("parts",[S.parts,on],parts);once("plan",[S.plan,M&&M.id,M&&M.rooms],plan);once("rooms",[[...sel],M&&M.id,M&&M.rooms,free],roombar);once("editor",[[...sel],M&&M.id,M&&M.rooms,on,free,cutting,!!cut,busyEdit,S.settings.byroom],editor);
+  $("#job").hidden=!S.job;if(S.job)$("#job").textContent=S.job.error?`${S.job.time} nicht gestartet: ${S.job.error}`:`Zuletzt gestartet: ${S.job.time}`;
+}
+const memo={};function once(k,v,f){const j=JSON.stringify(v);if(memo[k]!==j){memo[k]=j;f()}}
+function parts(){
+  $("#parts").replaceChildren(...Object.entries(S.parts).map(([k,p])=>el("div",{className:"row"},
+    el("span",{},PART[k],el("small",{textContent:`noch ${Math.max(0,Math.round(p.left/60))} von ${Math.round(p.total/60)} Stunden`})),
+    el("button",{textContent:"Ersetzt",onclick(){if(confirm(PART[k]+" wurde ersetzt? Der Zähler beginnt dann neu."))send({do:"reset",part:k})}}))));
+}
+function roombar(){
+  const b=$("#roombar"),idle=S.state==="idle";b.hidden=!M||!M.rooms.length||!idle;if(b.hidden)return;
+  const c=M.rooms.map(r=>el("button",{textContent:name(r.id),ariaPressed:sel.has(r.id),onclick(){pick(r.id)}}));
+  b.replaceChildren(...c);
+}
+let draft=null;              // noch nicht gespeicherter Name
+const FAN=["Leise","Normal","Stark","Max"];
+async function change(m){busyEdit=true;show();const ok=await send({map:M.id,...m});await loadMap();busyEdit=false;show();draw();return ok}
+function seg(label,opts,val,off,set){
+  return[el("span",{className:"lab",textContent:label}),el("div",{className:"seg",role:"group",ariaLabel:label},...opts.map(([v,t])=>el("button",{textContent:t,ariaPressed:v===val,disabled:off,onclick(){set(v)}})))];
+}
+function editor(){
+  const box=$("#editor"),ids=[...sel],on=live&&S.online,off=!on||S.state!=="idle"||busyEdit;$("#edith").textContent=ids.length===1&&M?name(ids[0]):"Räume";
+  const p=t=>el("p",{className:"quiet",textContent:t});
+  if(!M||!M.rooms.length)return box.replaceChildren(p("Noch keine Räume. Sie entstehen nach einer vollständigen Reinigung."));
+  if(!ids.length)return box.replaceChildren(p("Tippe in der Karte auf einen Raum, um ihn zu bearbeiten. Wähle mehrere, um sie zu verbinden."));
+  if(ids.length>1)return box.replaceChildren(p(ids.map(name).join(", ")),el("div",{className:"two"},el("button",{textContent:busyEdit?"Wird verbunden …":"Zu einem Raum verbinden",disabled:off,onclick(){
+    if(confirm("Räume verbinden? Eigene Werte und Termine dieser Räume können dabei verloren gehen."))change({do:"merge",rooms:ids})}})));
+  const id=ids[0],r=room(id),set=v=>change({do:"room",room:id,...v});
+  if(cutting)return box.replaceChildren(p(cut?"Teilt die Linie den Raum richtig? Sonst einfach neu ziehen.":"Ziehe in der Karte eine Linie quer durch den Raum, von Wand zu Wand."),
+    el("div",{className:"two"},el("button",{textContent:busyEdit?"Wird geteilt …":"Hier teilen",disabled:off||!cut,async onclick(){if(await change({do:"split",room:id,line:cut})){cutting=false;cut=null;sel.clear();show();draw()}}}),
+      el("button",{textContent:"Abbrechen",disabled:busyEdit,onclick(){cutting=false;cut=null;say("");show();draw()}})));
+  const n=el("input",{type:"text",value:draft??r.name,oninput(){draft=n.value},placeholder:name(id),maxLength:20,ariaLabel:"Name des Raums",disabled:off,onkeydown(e){if(e.key==="Enter")b.click()}}),
+    b=el("button",{textContent:"Speichern",disabled:off,async onclick(){if(await change({do:"name",room:id,name:n.value})){draft=null;memo.editor=0;show()}}});
+  box.replaceChildren(el("span",{className:"lab",textContent:"Name"}),el("div",{className:"two"},n,b),
+    ...seg("Saugkraft",FAN.map((t,i)=>[i,t]),r.fan,off,v=>set({fan:v})),...seg("Wassermenge beim Wischen",[1,2,3,4].map(v=>[v,v]),r.water,off,v=>set({water:v})),
+    ...seg("Durchgänge",[[1,"Einmal"],[2,"Zweimal"]],r.count,off,v=>set({count:v})),
+    ...(S.settings.byroom?[]:[p("Diese Werte wirken erst, wenn der Schalter unten an ist.")]),
+    el("div",{className:"two"},el("button",{textContent:"Raum teilen",disabled:off,onclick(){cutting=true;cut=null;zone=null;drawing=false;say("");show();draw()}})));
+}
+function pick(id){if(busyEdit)return;draft=null;zone=null;drawing=false;cutting=false;cut=null;sel.has(id)?sel.delete(id):sel.add(id);show();draw()}
+function save(p){return send({do:"plan",plan:p})}
+function plan(){
+  const P=S.plan,edit=(i,ch)=>save(P.map((p,j)=>j===i?{...p,...ch}:p));
+  const tog=(a,v)=>a.includes(v)?a.filter(x=>x!==v):[...a,v];
+  $("#plan").replaceChildren(...(P.length?P.map((p,i)=>el("div",{className:"job"},
+    el("div",{className:"row"},el("input",{type:"time",value:p.time,ariaLabel:"Uhrzeit",onchange(){if(this.value)edit(i,{time:this.value})}}),
+      el("label",{className:"row"},"Aktiv",el("input",{type:"checkbox",checked:p.on,onchange(){edit(i,{on:this.checked})}})),
+      el("button",{textContent:"Löschen",onclick(){save(P.filter((_,j)=>j!==i))}})),
+    el("div",{className:"days"},...DAYS.map((d,n)=>el("button",{textContent:d,ariaPressed:p.days.includes(n),onclick(){edit(i,{days:tog(p.days,n)})}}))),
+    el("div",{className:"rooms"},el("button",{textContent:"Alles",ariaPressed:!p.rooms.length,onclick(){edit(i,{rooms:[],map:null})}}),
+      ...(M?M.rooms:[]).map(r=>el("button",{textContent:name(r.id),ariaPressed:p.map===M.id&&p.rooms.includes(r.id),onclick(){edit(i,{map:M.id,rooms:tog(p.map===M.id?p.rooms:[],r.id)})}}))))):
+    [el("p",{className:"quiet",textContent:"Noch keine Termine."})]));
+}
+
+// Karte: Roboter-x nach rechts, y nach oben
+let grid=null;
+function setMap(m){
+  // Nummern gelten nur, solange der Umriss gleich ist: Teilen und Verbinden nummeriert neu
+  const shape=(q,i)=>q&&q.id+JSON.stringify(q.rooms.find(r=>r.id===i)?.p);
+  sel=new Set([...sel].filter(i=>m.rooms.some(r=>r.id===i)&&shape(M,i)===shape(m,i)));if(!sel.size&&!busyEdit){cutting=false;cut=null}
+  M=m;$("#mapmsg").hidden=!!m.grid;if(!m.grid){grid=null;$("#mapmsg").textContent="Noch keine Karte. Sie entsteht bei der ersten Reinigung.";return}
+  const g=m.grid,d=atob(g.data),css=getComputedStyle(document.documentElement),rgb=v=>{const h=css.getPropertyValue(v).trim();return[1,3,5].map(i=>parseInt(h.slice(i,i+2),16))};
+  const col=[null,rgb("--floor"),rgb("--wall")];
+  grid=new OffscreenCanvas(g.nx,g.ny);const c=grid.getContext("2d"),im=c.createImageData(g.nx,g.ny);
+  for(let i=0;i<g.nx;i++)for(let j=0;j<g.ny;j++){const v=d.charCodeAt(i*g.ny+j);if(v){const o=4*((g.ny-1-j)*g.nx+i);im.data.set([...col[v],255],o)}}
+  c.putImageData(im,0,0);
+}
+function draw(){
+  const cv=$("#map"),r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;if(!r.width)return;
+  if(cv.width!==Math.round(r.width*dpr)||cv.height!==Math.round(r.height*dpr)){cv.width=Math.round(r.width*dpr);cv.height=Math.round(r.height*dpr)}
+  const c=cv.getContext("2d");c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,r.width,r.height);if(!grid)return;
+  const g=M.grid,W=g.nx*g.cell,H=g.ny*g.cell,k=Math.min((r.width-32)/W,(r.height-32)/H),ox=(r.width-W*k)/2,oy=(r.height+H*k)/2;
+  view={k,ox,oy,g};const X=x=>ox+(x-g.x)*k,Y=y=>oy-(y-g.y)*k,css=getComputedStyle(document.documentElement),V=v=>css.getPropertyValue(v).trim();
+  c.imageSmoothingEnabled=false;c.drawImage(grid,ox,oy-H*k,W*k,H*k);
+  for(const m of M.rooms){
+    c.beginPath();m.p.forEach(([x,y],i)=>i?c.lineTo(X(x),Y(y)):c.moveTo(X(x),Y(y)));c.closePath();
+    c.fillStyle=c.strokeStyle=V("--room");c.globalAlpha=sel.has(m.id)?.45:.12;c.fill();c.globalAlpha=1;c.lineWidth=sel.has(m.id)?2.5:1;c.stroke();
+  }
+  if(trace.length>1){c.beginPath();trace.forEach(([x,y],i)=>i?c.lineTo(X(x),Y(y)):c.moveTo(X(x),Y(y)));c.strokeStyle=V("--path");c.lineWidth=1.5;c.lineJoin="round";c.stroke()}
+  c.lineJoin="round";c.font="600 14px system-ui";c.textAlign="center";c.textBaseline="middle";
+  if(S)for(const m of M.rooms){c.lineWidth=4;c.strokeStyle=V("--card");c.strokeText(name(m.id),X(m.c[0]),Y(m.c[1]));c.fillStyle=V("--fg");c.fillText(name(m.id),X(m.c[0]),Y(m.c[1]))}
+  if(zone){const[a,b,d,e]=zone;c.fillStyle=c.strokeStyle=V("--zone");c.lineWidth=2;c.globalAlpha=.25;c.fillRect(X(a),Y(b),(d-a)*k,(b-e)*k);c.globalAlpha=1;c.strokeRect(X(a),Y(b),(d-a)*k,(b-e)*k)}
+  if(cut){const[a,b,d,e]=cut;c.beginPath();c.moveTo(X(a),Y(b));c.lineTo(X(d),Y(e));c.strokeStyle=V("--card");c.lineWidth=7;c.stroke();c.strokeStyle=V("--zone");c.lineWidth=3;c.stroke()}
+  if(M.dock){c.fillStyle=V("--fg");c.fillRect(X(M.dock[0])-6,Y(M.dock[1])-6,12,12);c.font="12px system-ui";c.fillText("Station",X(M.dock[0]),Y(M.dock[1])-15)}
+  if(S&&S.pose&&(S.located||S.state!=="idle")){const[x,y,a]=S.pose;c.save();c.translate(X(x),Y(y));c.rotate(-a);c.beginPath();c.arc(0,0,Math.max(8,175*k),0,7);c.fillStyle=V("--on");c.fill();c.strokeStyle=V("--card");c.lineWidth=2;c.stroke();c.beginPath();c.moveTo(0,0);c.lineTo(Math.max(8,175*k),0);c.stroke();c.restore()}
+}
+const at=e=>{const r=$("#map").getBoundingClientRect();return[(e.clientX-r.left-view.ox)/view.k+view.g.x,(view.oy-(e.clientY-r.top))/view.k+view.g.y]};
+let from=null;
+$("#map").onpointerdown=e=>{if(!view)return;from=at(e);if(drawing||cutting)e.target.setPointerCapture(e.pointerId)};
+$("#map").onpointermove=e=>{if(!from||busyEdit||!(drawing||cutting))return;const[a,b]=from,[c,d]=at(e);if(cutting){cut=[a,b,c,d].map(Math.round);draw();return}zone=[Math.min(a,c),Math.max(b,d),Math.max(a,c),Math.min(b,d)].map(Math.round);draw()};
+$("#map").onpointercancel=()=>{from=null};
+$("#map").onpointerup=e=>{
+  if(!from)return;const p=at(e),o=from;from=null;
+  if(cutting){if(cut&&Math.hypot(cut[2]-cut[0],cut[3]-cut[1])<300)cut=null;show();draw();return}
+  if(drawing){if(!zone||zone[2]-zone[0]<300||zone[1]-zone[3]<300){zone=null;say("Der Bereich ist zu klein. Mindestens 30 cm je Seite aufziehen.")}else{drawing=false;sel.clear();say("")}show();draw();return}
+  if(Math.hypot(p[0]-o[0],p[1]-o[1])*view.k>10||!S||S.state!=="idle")return;
+  const hit=M.rooms.find(m=>{let c=false;m.p.forEach(([a,b],i)=>{const[x,y]=m.p.at(i-1);if((b>p[1])!==(y>p[1])&&p[0]<(x-a)*(p[1]-b)/(y-b)+a)c=!c});return c});
+  if(hit)pick(hit.id);
+};
+$("#zone").onclick=()=>{if(zone||drawing){zone=null;drawing=false}else{drawing=true;sel.clear()}show();draw()};
+$("#go").onclick=async()=>{const m=S.state==="paused"?{do:"resume"}:zone?{do:"clean",zone}:{do:"clean",rooms:[...sel]};if(await send(m)){zone=null;sel.clear();show();draw()}};
+for(const d of["pause","stop","dock","find"])$("#"+d).onclick=()=>send({do:d});
+$("#addjob").onclick=()=>save([...S.plan,{time:"10:00",on:false,days:[0,1,2,3,4],rooms:[],map:null}]);
+document.querySelectorAll(".seg[data-key] button").forEach(b=>b.onclick=()=>send({do:"set",key:b.parentNode.dataset.key,value:+b.dataset.v}));
+document.querySelectorAll("input[data-key]").forEach(i=>i.onchange=async()=>{if(!await send({do:"set",key:i.dataset.key,value:+i.checked}))show()});
+
+// Manuelle Steuerung: gedrueckt halten faehrt; ohne neue Kommandos haelt der Roboter nach 0,6 s
+const me=Math.random().toString(36).slice(2),KEY={ArrowUp:"w",ArrowLeft:"a",ArrowDown:"s",ArrowRight:"d"};
+const WHY={bump:"Hindernis: nur rückwärts möglich",lifted:"Der Roboter ist angehoben",cliff:"Absturzsensor: nur rückwärts möglich",motor:"Eine Bürste ist blockiert und wurde abgeschaltet"};
+let mine=false,held=new Map(),quick=false,seq=0,sending=false,lost=false;
+function manual_(){
+  const m=S&&S.manual;if(mine==="opening"&&m.on)mine=true;     // der Zustand kommt spaeter als die Antwort
+  if(live&&m&&!m.on&&(mine===true||mine==="opening"&&m.error)){mine=false;held.clear();if(m.error)say(m.error)}
+  document.body.classList.toggle("manual",!!mine);if(!mine)return;
+  const w=lost||!live?"Keine Verbindung, der Roboter hält an":m.blocked&&WHY[m.blocked];$("#drivemsg").textContent=w||(m.ready?"Bereit":"Wird vorbereitet …");$("#drivemsg").classList.toggle("warn",!!w);
+  document.querySelectorAll(".pad button:not(#halt),[data-m] button,#mbrush").forEach(b=>b.disabled=!m.ready);
+  document.querySelectorAll(".pad [data-k]").forEach(b=>b.classList.toggle("held",b.dataset.k!=="shift"&&[...held.values()].includes(b.dataset.k)));$('[data-k="shift"]').setAttribute("aria-pressed",quick);
+  $("#mbrush").checked=!!m.clean[0];document.querySelectorAll("[data-m]").forEach(g=>g.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",m.clean[g.dataset.m]===+b.dataset.v)));
+}
+function way(){
+  const h=new Set(held.values()),f=h.has("w")&&!h.has("s"),b=h.has("s")&&!h.has("w"),l=h.has("a")&&!h.has("d"),r=h.has("d")&&!h.has("a");
+  return b?"back":f?(l?"forward_left":r?"forward_right":quick||h.has("shift")?"fast":"forward"):l?"left":r?"right":null;
+}
+async function drive(key,value){
+  const c=new AbortController,t=setTimeout(()=>c.abort(),2000);
+  try{
+    const r=await fetch("/api/cmd",{method:"POST",signal:c.signal,headers:{"Content-Type":"application/json","X-Debot":"1"},body:JSON.stringify({do:"drive",id:me,seq:++seq,key,value})});
+    lost=false;if(!r.ok){const e=(await r.json()).error;if(mine===true){mine=false;held.clear();say(e)}}
+  }catch(e){lost=true}finally{clearTimeout(t);show()}
+}
+let last=null;
+async function keep(){         // laufend senden, solange gedrueckt; nie mehr als eines unterwegs
+  if(sending||mine!==true)return;sending=true;
+  while(mine===true&&way()){last=way();await Promise.all([drive(last),new Promise(f=>setTimeout(f,150))])}
+  sending=false;
+}
+function held_(){const w=way();manual_();if(mine!==true)return;if(!w){if(last){last=null;drive("stop")}}else{if(sending&&w!==last){last=w;drive(w)}keep()}}
+function halt(){const was=held.size||last;held.clear();last=null;if(mine===true&&was!==null)drive("halt");manual_()}
+document.querySelectorAll(".pad [data-k]").forEach(b=>{
+  if(b.dataset.k==="shift"){b.onclick=()=>{quick=!quick;held_()};return}
+  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);held.set("p"+e.pointerId,b.dataset.k);held_()};
+  b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>{if(held.delete("p"+e.pointerId))held_()};b.oncontextmenu=e=>e.preventDefault();
+});
+$("#halt").onpointerdown=$("#halt").onclick=halt;
+addEventListener("keydown",e=>{
+  if(!mine)return;if(e.metaKey||e.ctrlKey||e.altKey){if(held.size)halt();return}   // macOS verschluckt sonst keyup
+  const k=KEY[e.key]||e.key.toLowerCase();if(k===" "){e.preventDefault();return halt()}
+  if("wasd".includes(k)&&k.length===1||k==="shift"){if(k!=="shift")e.preventDefault();if(!e.repeat){held.set(k,k);held_()}}
+});
+addEventListener("keyup",e=>{const k=KEY[e.key]||e.key.toLowerCase();if(held.delete(k))held_()});
+addEventListener("blur",()=>{if(held.size)halt()});addEventListener("pagehide",()=>{if(held.size)halt()});
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&held.size)halt()});
+setInterval(()=>{if(mine===true&&!sending&&!document.hidden)drive("ping")},3000);
+$("#openman").onclick=async()=>{if(!confirm("Manuell steuern? Der Roboter schaltet dafür Lidar und Räder ein. Behalte ihn beim Fahren im Blick."))return;
+  mine="opening";seq=0;sel.clear();zone=null;drawing=false;S.manual={...S.manual,ready:false,blocked:null,error:null,clean:[0,0,0]};show();if(!await send({do:"manual",on:1,id:me}))mine=false;show();draw()};
+$("#closeman").onclick=async()=>{halt();mine="closing";$("#closeman").disabled=true;const ok=await send({do:"manual",on:0});$("#closeman").disabled=false;mine=!ok;show();draw()};
+const wash=(i,v)=>{const c=[...S.manual.clean];c[i]=v;S.manual.clean=c;drive("clean",c)};
+$("#mbrush").onchange=e=>{wash(0,+e.target.checked);e.target.blur()};document.querySelectorAll("[data-m] button").forEach(b=>b.onclick=()=>{b.blur();wash(+b.parentNode.dataset.m,+b.dataset.v)});
+
+// Kamera: ein Datenstrom aus JPEGs. Der Roboter filmt nur, solange er offen ist.
+let camOn=false,stopCam=null,shots=0;
+const px=$("#pic").getContext("2d"),tiny=new OffscreenCanvas(38,20).getContext("2d",{willReadFrequently:true}),gain=[1,1];
+function balance(){            // Weissabgleich: Farbstich im Mittel ausgleichen
+  tiny.drawImage($("#pic"),0,0,38,20);const d=tiny.getImageData(0,0,38,20).data;let r=1,g=1,b=1;
+  for(let i=0;i<d.length;i+=4)if(Math.max(d[i],d[i+1],d[i+2])<240){r+=d[i];g+=d[i+1];b+=d[i+2]}
+  [g/r,g/b].forEach((v,i)=>gain[i]+=(shots<10?1:.2)*(Math.min(1.9,Math.max(.6,v))-gain[i]));
+  $("#wbm").setAttribute("values",`${gain[0]} 0 0 0 0 0 1 0 0 0 0 0 ${gain[1]} 0 0 0 0 0 1 0`);
+}
+async function watch(signal){
+  const r=await fetch("/api/camera",{headers:{"X-Debot":"1"},signal});if(!r.ok)throw Error((await r.json()).error);
+  const rd=r.body.getReader();let buf=new Uint8Array(0),timer;
+  const next=async()=>{        // haengt das WLAN, nicht ewig auf einem alten Bild stehen bleiben
+    const t=new Promise((_,no)=>timer=setTimeout(()=>no(Error("Das Live-Bild ist unterbrochen, neuer Versuch …")),6000));
+    try{return await Promise.race([rd.read(),t])}finally{clearTimeout(timer)}};
+  try{for(;;){
+    const {done,value}=await next();if(done)throw Error("Das Live-Bild ist unterbrochen, neuer Versuch …");
+    const b=new Uint8Array(buf.length+value.length);b.set(buf);b.set(value,buf.length);buf=b;let pic=null;
+    for(;buf.length>=4;){const n=new DataView(buf.buffer,buf.byteOffset).getUint32(0);if(buf.length<4+n)break;pic=buf.slice(4,4+n);buf=buf.slice(4+n)}
+    if(!pic)continue;let img;try{img=await createImageBitmap(new Blob([pic],{type:"image/jpeg"}))}catch(e){continue}
+    if(signal.aborted)return;
+    px.drawImage(img,0,0,608,320);img.close();if(shots++%5===0)balance();camText("");
+  }}finally{rd.cancel().catch(()=>{})}
+}
+function camText(t){$("#cammsg").textContent=t;$("#pic").hidden=!camOn||!!t}
+async function camLoop(){
+  if(stopCam||!camOn||document.hidden)return;
+  camText("Kamera startet …");
+  while(camOn&&!document.hidden){
+    const c=stopCam=new AbortController;try{await watch(c.signal)}catch(e){if(!c.signal.aborted){camText(e instanceof TypeError?"Der Roboter ist nicht erreichbar, neuer Versuch …":e.message);await new Promise(f=>setTimeout(f,2000))}}
+    c.abort();
+  }
+  stopCam=null;if(!camOn)camText("");else camLoop();
+}
+$("#cam").onclick=()=>{camOn=!camOn;$("#cam").textContent=camOn?"Live-Bild aus":"Live-Bild an";$("#cam").setAttribute("aria-pressed",camOn);if(camOn){shots=0;camLoop()}else{stopCam?.abort();camText("")}};
+document.addEventListener("visibilitychange",()=>document.hidden?stopCam?.abort():camLoop());
+
+async function loadMap(){
+  if(document.hidden||!live||!S||!S.online)return;
+  try{const r=await fetch("/api/map");if(!r.ok)throw 0;setMap(await r.json());show();draw()}catch(e){if(!grid)$("#mapmsg").textContent="Die Karte ist gerade nicht lesbar."}
+}
+let pulling=false;
+async function loadTrace(n){
+  if(n<trace.length)trace=[];
+  if(pulling||n<=trace.length)return;pulling=true;
+  try{const r=await fetch("/api/trace?from="+trace.length);if(r.ok)trace.push(...await r.json());draw()}catch(e){}finally{pulling=false}
+}
+let was=null;
+function connect(){
+  const es=new EventSource("/api/events");
+  es.onmessage=e=>{live=true;S=JSON.parse(e.data);show();draw();loadTrace(S.points);const now=S.online+S.state+S.maprev;if(now!==was){was=now;loadMap()}};
+  es.onerror=()=>{live=false;was=null;show();if(es.readyState===2)setTimeout(connect,3000)};
+}
+connect();setInterval(()=>{if(S&&(S.state==="working"||S.manual.on))loadMap()},5000);setInterval(loadMap,60000);
+document.addEventListener("visibilitychange",loadMap);addEventListener("resize",draw);matchMedia("(prefers-color-scheme:dark)").onchange=()=>{if(M)setMap(M);draw()};
+show();
+</script></body></html>
