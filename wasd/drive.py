@@ -40,6 +40,7 @@ class Robot:
 
     def __init__(self, host, dry):
         self.host, self.dry = host, dry
+        self.lidar = False              # gewuenschter Zustand des Lidars
         self.lock = threading.Lock()
         self.proc = None
         self.status = {"connected": False, "battery": None, "errors": None,
@@ -83,7 +84,12 @@ class Robot:
     def _ping(self):
         while True:
             time.sleep(5)
-            self.send("ping")
+            # wiederholt den Zustand, falls der Agent neu gestartet ist
+            self.send("lidar_on" if self.lidar else "lidar_off")
+
+    def set_lidar(self, on):
+        self.lidar = on
+        self.send("lidar_on" if on else "lidar_off")
 
     def send(self, cmd):
         with self.lock:
@@ -94,35 +100,39 @@ class Robot:
                 pass
 
 
-class Camera:
-    """Startet die Kamera beim ersten Abruf und schaltet sie ohne Abrufe wieder ab."""
+class Stream:
+    """Startet eine Bildquelle beim ersten Abruf und schaltet sie ohne Abrufe wieder ab."""
     IDLE = 4
 
-    def __init__(self, host, dry):
-        self.host, self.dry = host, dry
+    def __init__(self, host, dry, name, script, switch=lambda on: None):
+        self.host, self.dry, self.name, self.script, self.switch = host, dry, name, script, switch
         self.cond = threading.Condition()
-        self.proc, self.jpeg, self.seq, self.error, self.used = None, None, 0, None, 0
+        self.proc, self.data, self.seq, self.error, self.used = None, None, 0, None, 0
+        self.waiting = 0                # Abrufe, die gerade auf Daten warten
 
     def frame(self, after):
-        """Neuestes Bild mit Nummer > after als (Nummer, JPEG), sonst (0, Fehlertext)."""
+        """Neueste Daten mit Nummer > after als (Nummer, Daten), sonst (0, Fehlertext)."""
         if self.dry:
-            return 0, "Im Trockenlauf keine Kamera"
+            return 0, f"{self.name}: im Trockenlauf nicht verfügbar"
         with self.cond:
-            self.used = time.monotonic()
             if self.proc is None:
-                self.error = self.jpeg = None
-                self.proc = ssh_python(self.host, "camera.py")
-                print(time.strftime("%H:%M:%S"), "Kamera an", flush=True)
+                self.used = time.monotonic()
+                self.error = self.data = None
+                self.proc = ssh_python(self.host, self.script)
+                self.switch(True)
+                print(time.strftime("%H:%M:%S"), self.name, "an", flush=True)
                 threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
                 threading.Thread(target=self._watch, args=(self.proc,), daemon=True).start()
-            self.cond.wait_for(lambda: self.error or self.jpeg and self.seq > after, 8)
+            self.waiting += 1
+            self.cond.wait_for(lambda: self.error or self.data and self.seq > after, 12)
+            self.waiting -= 1
             self.used = time.monotonic()
-            if self.jpeg and self.seq > after:
-                return self.seq, self.jpeg
-            return 0, self.error or "Kein Bild vom Roboter"
+            if self.data and self.seq > after:
+                return self.seq, self.data
+            return 0, self.error or f"{self.name}: keine Daten vom Roboter"
 
     def _read(self, proc):
-        error = "Kamera getrennt"
+        error = f"{self.name} getrennt"
         while True:
             head = proc.stdout.read(4)
             size = int.from_bytes(head, "big")
@@ -133,23 +143,24 @@ class Camera:
                 error = json.loads(data)["error"]
                 break
             with self.cond:
-                self.jpeg, self.seq = data, self.seq + 1
+                self.data, self.seq = data, self.seq + 1
                 self.cond.notify_all()
         self.close(proc)
         with self.cond:
-            self.proc, self.jpeg, self.error = None, None, error
+            self.switch(False)
+            self.proc, self.data, self.error = None, None, error
             self.cond.notify_all()
-        print(time.strftime("%H:%M:%S"), "Kamera aus", flush=True)
+        print(time.strftime("%H:%M:%S"), self.name, "aus", flush=True)
 
     def _watch(self, proc):
         while proc.poll() is None:
             time.sleep(1)
-            if time.monotonic() - self.used > self.IDLE:
+            if not self.waiting and time.monotonic() - self.used > self.IDLE:
                 return self.close(proc)
 
     @staticmethod
     def close(proc):
-        """stdin schliessen: camera.py raeumt auf und endet."""
+        """stdin schliessen: das Skript raeumt auf und endet."""
         try:
             proc.stdin.close()
         except OSError:
@@ -160,7 +171,7 @@ class Camera:
             proc.kill()
 
 
-def make_handler(robot, camera, port, token):
+def make_handler(robot, streams, port, token):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     order = {"lock": threading.Lock(), "seq": 0}
 
@@ -206,15 +217,15 @@ def make_handler(robot, camera, port, token):
                     if seq > order["seq"]:     # ueberholte Anfragen verwerfen
                         order["seq"] = seq
                         robot.send(cmd)
-            elif self.path == "/frame":
+            elif self.path in streams:
                 try:
                     after = int(json.loads(body)["after"])
                 except (ValueError, KeyError, TypeError):
                     return self.reply(400)
-                seq, data = camera.frame(after)
+                seq, data = streams[self.path].frame(after)
                 if not seq:
                     return self.reply(503, json.dumps({"error": data}).encode())
-                return self.reply(200, data, "image/jpeg", X_Frame=str(seq))
+                return self.reply(200, data, "application/octet-stream", X_Frame=str(seq))
             elif self.path != "/status":
                 return self.reply(404)
             self.reply(200, json.dumps(robot.status).encode())
@@ -231,8 +242,9 @@ def main():
     a = ap.parse_args()
     token = secrets.token_urlsafe(16)
     robot = Robot(a.host, a.dry_run)
-    camera = Camera(a.host, a.dry_run)
-    server = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(robot, camera, a.port, token))
+    streams = {"/frame": Stream(a.host, a.dry_run, "Kamera", "camera.py"),
+               "/scan": Stream(a.host, a.dry_run, "Lidar", "lidar.py", robot.set_lidar)}
+    server = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(robot, streams, a.port, token))
     server.daemon_threads = True
     url = f"http://127.0.0.1:{a.port}/"
     print(f"Steuerung: {url}   (Beenden mit Strg+C)", flush=True)

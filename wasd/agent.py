@@ -9,7 +9,7 @@
 #   - Stossfaenger, Absturzsensor und Anheben werden hier geprueft
 #
 # stdin:  ein Kommando pro Zeile: Schluessel aus SPEEDS, "stop" (losgelassen),
-#         "halt" (Notstopp, sofort) oder "ping"
+#         "halt" (Notstopp, sofort), "ping", "lidar_on" oder "lidar_off"
 # stdout: JSON-Statuszeilen
 import json, os, select, signal, struct, subprocess, sys, time
 
@@ -141,6 +141,13 @@ class Wheels(object):
         v = [struct.unpack("<BB", m._buff[4 + 2 * i:6 + 2 * i]) for i in range(n)]
         self.active = dict((SENSORS[t], x) for t, x in v if t in SENSORS and x)
 
+    def lidar_on(self):
+        """Lidar starten. Die Firmware schaltet dabei den gemeinsamen Strom ein."""
+        if DRY:
+            out(dry="lidar", params="on")
+        else:
+            self.lds.publish(self.lds_msg(type=0))
+
     def lidar_off(self):
         """Lidar stoppen. Die Firmware schaltet dabei auch den Radstrom ab (MC 06 02)."""
         if DRY:
@@ -224,6 +231,7 @@ def main():
 
     wheels.quiet()
     cur = why = None
+    lidar = lidar_want = False
     last_line = last_drive = time.time()
     last_send = next_status = started = stop_at = 0
     buf = b""
@@ -240,6 +248,9 @@ def main():
                 lines = (buf + data).split(b"\n")
                 buf = lines.pop()
                 want = [l.decode("ascii", "ignore").strip() for l in lines]
+                for w in want:
+                    if w in ("lidar_on", "lidar_off"):
+                        lidar_want = w == "lidar_on"
                 want = [w for w in want if w in ("stop", "halt") or w in SPEEDS]
                 if want:
                     # nur das neueste zaehlt, ein Notstopp geht nie verloren
@@ -273,6 +284,13 @@ def main():
                 elif now - last_send > REPEAT:
                     last_send = now
                     wheels.set(*SPEEDS[cur])
+            elif lidar != lidar_want:                  # nur im Stand: kappt kurz den Radstrom
+                lidar = lidar_want
+                if lidar:
+                    wheels.lidar_on()
+                else:
+                    wheels.lidar_off()
+                    wheels.power_on()
             elif now > next_status and now - last_drive > 1:
                 next_status = now + 15
                 out(battery=query("getBattery").get("value"),
