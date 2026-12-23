@@ -15,7 +15,24 @@ while len(b) < n:
     d = os.read(0, n - len(b))
     if not d: raise SystemExit
     b += d
-exec(compile(b, 'agent.py', 'exec'))"""
+exec(compile(b, '%s', 'exec'))"""
+
+
+def ssh_python(host, name):
+    """Skript auf dem Roboter starten, ohne es dort zu speichern."""
+    # Code ueber stdin, sehr lange SSH-Kommandos lehnt der Roboter ab
+    code = (HERE / name).read_bytes()
+    proc = subprocess.Popen(
+        ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+         "-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=3",
+         host, "python -u -c " + shlex.quote(BOOT % (len(code), name))],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:
+        proc.stdin.write(code)
+        proc.stdin.flush()
+    except OSError:
+        pass            # SSH gescheitert, der Aufrufer merkt es am Ende von stdout
+    return proc
 
 
 class Robot:
@@ -31,23 +48,11 @@ class Robot:
         threading.Thread(target=self._ping, daemon=True).start()
 
     def _start(self):
-        pipes = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         if self.dry:
             return subprocess.Popen([sys.executable, "-u", str(HERE / "agent.py")],
-                                    env={**os.environ, "DEBOT_DRY": "1"}, **pipes)
-        # Agent ueber stdin schicken (Dropbear lehnt Kommandos ueber 9000 Zeichen ab)
-        code = (HERE / "agent.py").read_bytes()
-        remote = "python -u -c " + shlex.quote(BOOT % len(code))
-        proc = subprocess.Popen(
-            ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
-             "-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=3",
-             self.host, remote], **pipes)
-        try:
-            proc.stdin.write(code)
-            proc.stdin.flush()
-        except OSError:
-            pass            # SSH gescheitert, _run versucht es erneut
-        return proc
+                                    env={**os.environ, "DEBOT_DRY": "1"},
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        return ssh_python(self.host, "agent.py")
 
     def _run(self):
         while True:
@@ -89,7 +94,73 @@ class Robot:
                 pass
 
 
-def make_handler(robot, port, token):
+class Camera:
+    """Startet die Kamera beim ersten Abruf und schaltet sie ohne Abrufe wieder ab."""
+    IDLE = 4
+
+    def __init__(self, host, dry):
+        self.host, self.dry = host, dry
+        self.cond = threading.Condition()
+        self.proc, self.jpeg, self.seq, self.error, self.used = None, None, 0, None, 0
+
+    def frame(self, after):
+        """Neuestes Bild mit Nummer > after als (Nummer, JPEG), sonst (0, Fehlertext)."""
+        if self.dry:
+            return 0, "Im Trockenlauf keine Kamera"
+        with self.cond:
+            self.used = time.monotonic()
+            if self.proc is None:
+                self.error = self.jpeg = None
+                self.proc = ssh_python(self.host, "camera.py")
+                print(time.strftime("%H:%M:%S"), "Kamera an", flush=True)
+                threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
+                threading.Thread(target=self._watch, args=(self.proc,), daemon=True).start()
+            self.cond.wait_for(lambda: self.error or self.jpeg and self.seq > after, 8)
+            self.used = time.monotonic()
+            if self.jpeg and self.seq > after:
+                return self.seq, self.jpeg
+            return 0, self.error or "Kein Bild vom Roboter"
+
+    def _read(self, proc):
+        error = "Kamera getrennt"
+        while True:
+            head = proc.stdout.read(4)
+            size = int.from_bytes(head, "big")
+            data = proc.stdout.read(size) if len(head) == 4 and size < 1000000 else b""
+            if not data or len(data) < size:
+                break
+            if data[:1] == b"{":
+                error = json.loads(data)["error"]
+                break
+            with self.cond:
+                self.jpeg, self.seq = data, self.seq + 1
+                self.cond.notify_all()
+        self.close(proc)
+        with self.cond:
+            self.proc, self.jpeg, self.error = None, None, error
+            self.cond.notify_all()
+        print(time.strftime("%H:%M:%S"), "Kamera aus", flush=True)
+
+    def _watch(self, proc):
+        while proc.poll() is None:
+            time.sleep(1)
+            if time.monotonic() - self.used > self.IDLE:
+                return self.close(proc)
+
+    @staticmethod
+    def close(proc):
+        """stdin schliessen: camera.py raeumt auf und endet."""
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            proc.wait(5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+def make_handler(robot, camera, port, token):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     order = {"lock": threading.Lock(), "seq": 0}
 
@@ -99,8 +170,10 @@ def make_handler(robot, port, token):
         def log_message(self, *_):
             pass
 
-        def reply(self, code, body=b"", ctype="application/json"):
+        def reply(self, code, body=b"", ctype="application/json", **headers):
             self.send_response(code)
+            for key, val in headers.items():
+                self.send_header(key.replace("_", "-"), val)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
@@ -133,6 +206,15 @@ def make_handler(robot, port, token):
                     if seq > order["seq"]:     # ueberholte Anfragen verwerfen
                         order["seq"] = seq
                         robot.send(cmd)
+            elif self.path == "/frame":
+                try:
+                    after = int(json.loads(body)["after"])
+                except (ValueError, KeyError, TypeError):
+                    return self.reply(400)
+                seq, data = camera.frame(after)
+                if not seq:
+                    return self.reply(503, json.dumps({"error": data}).encode())
+                return self.reply(200, data, "image/jpeg", X_Frame=str(seq))
             elif self.path != "/status":
                 return self.reply(404)
             self.reply(200, json.dumps(robot.status).encode())
@@ -149,7 +231,8 @@ def main():
     a = ap.parse_args()
     token = secrets.token_urlsafe(16)
     robot = Robot(a.host, a.dry_run)
-    server = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(robot, a.port, token))
+    camera = Camera(a.host, a.dry_run)
+    server = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(robot, camera, a.port, token))
     server.daemon_threads = True
     url = f"http://127.0.0.1:{a.port}/"
     print(f"Steuerung: {url}   (Beenden mit Strg+C)", flush=True)

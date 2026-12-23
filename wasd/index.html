@@ -6,19 +6,26 @@
 :root{color-scheme:light dark;--bg:#f3f4f2;--fg:#1c211f;--dim:#626b67;--key:#fff;--line:#c9cfcb;--on:#13795b;--bad:#b3261e}
 @media(prefers-color-scheme:dark){:root{--bg:#151917;--fg:#e8ecea;--dim:#97a19c;--key:#212724;--line:#3a433f;--on:#2fa47f;--bad:#f2867e}}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:28px;padding:16px;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif;text-align:center;user-select:none;-webkit-user-select:none}
+body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:20px;padding:16px;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif;text-align:center;user-select:none;-webkit-user-select:none}
 #state{font-size:30px;font-weight:650;margin:0}
 #info{color:var(--dim);margin:4px 0 0;font-variant-numeric:tabular-nums}
 #info.bad{color:var(--bad)}
+#cam{position:relative;width:min(912px,calc(100vw - 32px),calc((100vh - 450px)*1.9));min-width:min(300px,100%);aspect-ratio:19/10;border-radius:14px;overflow:hidden;background:#0c0f0e;color:#aab3af;display:grid;place-items:center}
+#cam canvas{position:absolute;inset:0;width:100%;height:100%;filter:url(#wb)}
+#cam canvas[hidden]{display:none}
+#cam p{margin:0;padding:16px}
+#camBtn{position:absolute;right:10px;bottom:10px;height:auto;padding:7px 12px;border:0;border-radius:9px;background:#000a;color:#fff;font-size:13px;font-weight:500}
 .pad{display:grid;grid-template-columns:repeat(3,84px);gap:10px}
-button{height:84px;border:1px solid var(--line);border-radius:14px;background:var(--key);color:inherit;font:600 24px system-ui;touch-action:none;cursor:pointer}
+button{height:72px;border:1px solid var(--line);border-radius:14px;background:var(--key);color:inherit;font:600 24px system-ui;touch-action:none;cursor:pointer}
 button small{display:block;font-size:12px;font-weight:400;color:var(--dim)}
 button.on{background:var(--on);border-color:var(--on);color:#fff}button.on small{color:#fff}
 #stop{grid-column:1/-1;height:60px;font-size:18px;border-color:var(--bad);color:var(--bad)}
 .w{grid-column:2}.a{grid-column:1}
-.hint{color:var(--dim);font-size:14px;margin:0;max-width:300px}
+.hint{color:var(--dim);font-size:14px;margin:0;max-width:460px}
 </style></head><body>
 <div><p id="state" role="status">Steht</p><p id="info">Verbinde …</p></div>
+<div id="cam"><p id="camMsg"></p><canvas id="pic" width="608" height="320" role="img" aria-label="Livebild der Frontkamera" hidden></canvas><button id="camBtn"></button></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="wb" color-interpolation-filters="sRGB" x="0" y="0" width="1" height="1"><feColorMatrix id="wbm" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0"/></filter></svg>
 <div class="pad">
 <button class="w" data-k="w">W<small>vor</small></button>
 <button class="a" data-k="a">A<small>links</small></button>
@@ -26,7 +33,7 @@ button.on{background:var(--on);border-color:var(--on);color:#fff}button.on small
 <button data-k="d">D<small>rechts</small></button>
 <button id="stop">Stopp (Leertaste)</button>
 </div>
-<p class="hint">Taste gedrückt halten zum Fahren, loslassen zum Anhalten. Kurzes Tippen fährt ein kleines Stück. Umschalt + W fährt schneller, W + A und W + D fahren Kurven.</p>
+<p class="hint">Taste gedrückt halten zum Fahren, loslassen zum Anhalten. Kurzes Tippen fährt ein kleines Stück. Umschalt + W fährt schneller, W + A und W + D fahren Kurven. C schaltet die Kamera an und aus.</p>
 <script>
 const TOKEN="__TOKEN__", $=s=>document.querySelector(s);
 const CODES={KeyW:"w",KeyA:"a",KeyS:"s",KeyD:"d",ArrowUp:"w",ArrowLeft:"a",ArrowDown:"s",ArrowRight:"d"};
@@ -67,6 +74,7 @@ addEventListener("keydown",e=>{
   if(e.code==="Space"){e.preventDefault();if(!e.repeat)halt();return}
   if(e.metaKey||e.ctrlKey||e.altKey){if(held.size)halt();return}   // macOS verschluckt sonst keyup
   if(e.key==="Shift"){shift=true;update();return}
+  if(e.code==="KeyC"&&!e.repeat){toggleCam();return}
   const k=CODES[e.code]; if(!k)return;
   e.preventDefault(); if(e.repeat)return;
   shift=e.shiftKey; held.set(e.code,k); update();
@@ -86,4 +94,53 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden)halt()});
 setInterval(()=>{if(cmd!=="stop")send()},150);        // Lebenszeichen, sonst stoppt der Roboter
 setInterval(()=>{if(cmd==="stop"&&!document.hidden)post("/status")},2000);
 post("/status");
+
+// Kamera: immer nur das neueste Bild holen. Ohne Abrufe schaltet die App die Kamera ab.
+const pic=$("#pic"), px=pic.getContext("2d"), cv=document.createElement("canvas").getContext("2d",{willReadFrequently:true});
+cv.canvas.width=38; cv.canvas.height=20;
+let camOn=true, camRun=false, gain=[1,1];
+try{camOn=localStorage.cam!=="0"}catch(e){}
+
+function camText(t){$("#camMsg").textContent=t;pic.hidden=!!t}
+function balance(){             // Weissabgleich: Farbstich im Mittel ausgleichen
+  cv.drawImage(pic,0,0,38,20);
+  const d=cv.getImageData(0,0,38,20).data; let r=1,g=1,b=1;
+  for(let i=0;i<d.length;i+=4) if(Math.max(d[i],d[i+1],d[i+2])<240){r+=d[i];g+=d[i+1];b+=d[i+2]}
+  [g/r,g/b].forEach((v,i)=>gain[i]+=.2*(Math.min(1.9,Math.max(.6,v))-gain[i]));
+  $("#wbm").setAttribute("values",`${gain[0]} 0 0 0 0 0 1 0 0 0 0 0 ${gain[1]} 0 0 0 0 0 1 0`);
+}
+async function camLoop(){
+  if(camRun)return; camRun=true;
+  let after=0, n=0, good=0;     // good: Zeitpunkt des letzten Bildes
+  camText("Kamera startet …");
+  while(camOn&&!document.hidden){
+    try{
+      const r=await fetch("/frame",{method:"POST",headers:{"X-Token":TOKEN},body:JSON.stringify({after}),signal:AbortSignal.timeout(15000)});
+      if(!r.ok)throw Error(r.status===503?(await r.json()).error:"Seite neu laden");
+      after=+r.headers.get("X-Frame");
+      const img=await createImageBitmap(await r.blob());
+      px.drawImage(img,0,0,pic.width,pic.height); img.close();
+      good=performance.now();
+      if(camOn)camText("");
+      if(n++%5===0)balance();
+    }catch(e){
+      // Einzelne defekte Bilder ueberspringen, erst nach 1,5 s ohne Bild melden
+      console.warn("Kamera:",e);
+      const bad=performance.now()-good>1500;
+      if(bad&&camOn)camText(e instanceof TypeError||e instanceof DOMException?"Kein Kamerabild, neuer Versuch …":e.message);
+      if(bad)after=0;
+      await new Promise(f=>setTimeout(f,bad?1500:100));
+    }
+  }
+  camRun=false;
+  if(camOn&&!document.hidden)camLoop(); else if(!camOn)camText("Kamera ist aus");
+}
+function toggleCam(on=!camOn){
+  camOn=on; try{localStorage.cam=on?"1":"0"}catch(e){}
+  $("#camBtn").textContent=on?"Kamera aus":"Kamera an";
+  if(on)camLoop(); else camText("Kamera ist aus");
+}
+$("#camBtn").onclick=e=>{e.currentTarget.blur();toggleCam()};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&camOn)camLoop()});
+toggleCam(camOn);
 </script></body></html>
