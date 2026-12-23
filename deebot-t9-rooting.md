@@ -255,3 +255,4 @@ Verified: `ssh root@<robot-ip>` from both desktop and Mac → `uid=0(root)`, `de
 > `killall dropbearmulti`, not `killall dropbear`.
 
 To close the open telnet once SSH is trusted, delete `/data/autostart/telnet.sh`.
+Done on our robot 2026-12-23, see [docs/network.md](docs/network.md).

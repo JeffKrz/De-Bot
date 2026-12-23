@@ -35,12 +35,17 @@ from `pool.ntp.org`.
 | Port | Process | Login | |
 |---|---|---|---|
 | 22 | dropbear | key only | |
-| 23 | `telnetd` | **none, root at once** | our fallback, `/data/autostart/telnet.sh` |
 | 80 | debot | none | anyone at home can drive and see the camera |
-| 8888 | `goahead` | vendor web server | started by `/etc/rc.d/goahead.sh`; purpose unknown |
+
+Closed 2026-12-23 (**T**, but not yet over a reboot):
+
+- 23, `telnetd` (root without login): `/data/autostart/telnet.sh` deleted. Ways in are now SSH
+  and the serial port. To get it back, see [the rooting guide](../deebot-t9-rooting.md).
+- 8888, `goahead` (vendor web server, purpose unknown): the read-only system starts it at every
+  boot, [robot/closeports.sh](../robot/closeports.sh) in `/data/autostart` ends it again.
 
 All others (ROS 11311, audio 8081) listen on 127.0.0.1 only. **`netstat` on the robot does not
-show IPv6 sockets**: 22 and 8888 appear only in `/proc/net/tcp6`.
+show IPv6 sockets**: 22 (and 8888 before) appear only in `/proc/net/tcp6`.
 
 ## What could go to the internet
 
@@ -54,4 +59,4 @@ show IPv6 sockets**: 22 and 8888 appear only in `/proc/net/tcp6`.
 ## Setup Wi-Fi
 
 A short press on the Wi-Fi key opens a Wi-Fi `ECOVACS_xxxx` **without a password** (**C**).
-Telnet listens on every interface, so anyone in radio range would then have root.
+Anyone in radio range could then reach the open ports, so do not bring telnet back.

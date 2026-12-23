@@ -25,7 +25,7 @@
 | [docs/roadmap.md](docs/roadmap.md) | Replacing the stock firmware: stages, open questions |
 | [docs/resources.md](docs/resources.md) | Flash, RAM, CPU, partitions, updates: how much room there is |
 | [debot/](debot/) | Web app and server that replace `medusa` on the robot: `debot/deploy.sh try` |
-| [robot/](robot/) | Scripts that run on the robot: internet block |
+| [robot/](robot/) | Scripts that run on the robot: internet block, closing ports |
 | [wasd/](wasd/) | Browser WASD remote with live camera, lidar map and cleaning controls: `python3 wasd/drive.py` |
 
 Findings about the robot are recorded in `docs/`. Mark what was tested on the
