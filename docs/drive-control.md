@@ -1,86 +1,96 @@
 # Drive control
 
-Status 2026-12-23, firmware 1.4.9. "Tested" means tested on the robot.
+Direct control of wheels and lidar over ROS. Valid for firmware 1.4.9.
 
-## Architecture
+ROS Melodic, master `127.0.0.1:11311`. The hardware belongs to the node `/node` (process
+`deebot`). Topics can be published as root, for example from Python 2.7.
 
-ROS melodic, master `127.0.0.1:11311`. Nodes: `/node` (process `deebot`) and
-`/ROSNODE` (`medusa`). Raw topics can be published as root from Python 2.7.
+## Wheels
 
-## Wheels (tested)
-
-Topic `/wheel/SetWheelSpeed`, type `wheel/SetWheelSpeed`,
-md5 `6136b114420b8e6600151ac57541e32e`:
+Topic `/wheel/SetWheelSpeed`, type `wheel/SetWheelSpeed`, md5 `6136b114420b8e6600151ac57541e32e`:
 
 ```
 uint8 speed_type      # 1
 float32[] speed       # [left, right], apparently mm/s
 ```
 
-- Stock values: 160 forward, 300 fast, (100,-100) spin right.
-- Reaction about 0.05 s. All directions tested.
-- **The wheels keep the last value.** Always send (0,0) to stop; nothing in the stock
-  firmware stops them for you on this path.
-- `/wheel/WheelDistanceReport`: cumulative distance [left, right] in mm, not deltas.
+| Movement | Values of the stock firmware |
+|---|---|
+| Forward | 160, 160 |
+| Fast | 300, 300 |
+| Turn right on the spot | 100, −100 |
 
-## Lidar and wheel power (tested)
+**The wheels keep the last value.** Nothing stops them when the sender ends. Every program that
+drives must
+
+- send (0, 0) to stop,
+- stop when commands fail to arrive (used here: 0.6 s),
+- have a second process that stops the wheels if the first one dies,
+- evaluate the safety sensors itself.
+
+The reaction time is about 0.05 s. `/wheel/WheelDistanceReport` reports the cumulative distance
+[left, right] in mm.
+
+## Lidar and wheel power
 
 Lidar and wheels share one power switch in the motor controller.
 
 | Action | Message | Effect |
 |---|---|---|
-| lidar on | `/lds/ControlLds` type 0 | power on, lidar spins |
-| lidar off | `/lds/ControlLds` type 1 | lidar stops, **wheels lose power too** |
-| power only | `/protocol/SendSAData` `MC`, data `06 01` | wheels work, lidar stays off |
-| power off | `/protocol/SendSAData` `MC`, data `06 02` | both off |
+| Both on | `/lds/ControlLds` type 0 | power on, lidar spins |
+| Both off | `/lds/ControlLds` type 1 | lidar stops, wheels without power |
+| Power only | `/protocol/SendSAData` `MC`, data `06 01` | wheels work, lidar stays off |
+| Power off | `/protocol/SendSAData` `MC`, data `06 02` | both off |
 
-To drive without lidar: ControlLds 1, wait 0.5 s, then `MC 06 01`.
+To drive without the lidar: `ControlLds` 1, wait 0.5 s, then `MC 06 01`. `deebot` can lose its
+position this way.
 
-- `lds/ControlLds`: `uint8 type`, md5 `f6e2733be5bf870ca8285f3b16c4fde5`
-- `protocol/SendSAData`: `byte mainCmd, byte subCmd, uint16 size, byte[] data, uint8 type`,
-  md5 `e1fec84077b768d5901783b5bfe7d778`. `size` 0 works.
+**Never cut the power during a task:** `deebot` hangs afterwards, see
+[Known issues](known-issues.md#robot-keeps-driving-after-stop).
 
-## Brushes (tested)
+| Type | Definition | md5 |
+|---|---|---|
+| `lds/ControlLds` | `uint8 type` | `f6e2733be5bf870ca8285f3b16c4fde5` |
+| `protocol/SendSAData` | `byte mainCmd, byte subCmd, uint16 size, byte[] data, uint8 type`; `size` 0 works | `e1fec84077b768d5901783b5bfe7d778` |
 
-The IOTtest command `clean` with `{"act":"stop"}` ends the current firmware task and
-stops the brushes. It also aborts a running cleaning.
-Direct control of brushes, fan and mop plate: [cleaning.md](cleaning.md).
+## Safety sensors
 
-## Sensors
+`/onOffInfo/OnOffInfo`: `uint32` count, then pairs of `uint8` type and value, about once per second
+when idle.
 
-`/onOffInfo/OnOffInfo`: uint32 count, then (type, value) byte pairs. Types: 0 bumper,
-1 lifted, 2 cliff. About 1 Hz when idle.
-Bumper stop in the WASD app: tested. **Lifted and cliff: not tested.**
+| Type | Sensor |
+|---|---|
+| 0 | bumper |
+| 1 | lifted |
+| 2 | cliff *(untested)* |
+| 5 | water box: 0 none, 1 normal, 2 ultra |
 
-## App commands without the cloud (tested)
+## App commands
+
+The commands of the stock app are also available locally:
 
 ```sh
 mdsctl wifihandler '{"todo":"IOTtest","td":"getBattery","cmd":"{}"}'
 ```
 
-Also working: `getChargeState`, `getError`, `getCleanInfo_V2`, `clean`, `move`.
-`cmd` is a JSON string. **Never run `mdsctl` without arguments**, it hangs at 100 % CPU.
+`cmd` is a JSON string. Working: `getBattery`, `getChargeState`, `getError`, `getCleanInfo_V2` and
+`clean`. `clean` with `{"act":"stop"}` ends the current task. `debot` answers these commands as well.
+`move` is unsuitable, see [Known issues](known-issues.md#approaches-that-failed).
 
-### Why not `move`
+## Programming on the robot
 
-`move` (`{"act":"forward"}`, `backward`, `stop`, `turnLeft`, ...) works only while a
-remote session is ready. After a pause the firmware enters a preparation phase and
-silently ignores commands, seen for more than 3 minutes with the lidar running. The
-reply is always an empty `{}`.
-
-## Robot environment gotchas
-
-- Python 2.7 without `zlib` and `roscpp`. `rospy` needs a stub for `roscpp`, plus
-  `ROS_ROOT` and `ROS_PACKAGE_PATH`. See `wasd/agent.py`.
-- Very long SSH commands (about 12,000 characters) are dropped; send code over stdin.
+- Python 2.7 without `zlib` and `roscpp`. `rospy` needs a stub for `roscpp` as well as `ROS_ROOT` and
+  `ROS_PACKAGE_PATH`, see `wasd/agent.py`. `debot/ros.py` works without `rospy`.
 - Old busybox: `timeout -t 5 cmd`.
-- The robot's clock is UTC.
+- The system clock runs in UTC.
 
-## WASD app
+## WASD tool
 
-`drive.py` (Mac) serves the page and sends `agent.py` over SSH; nothing is stored on
-the robot. Safeguards: stop on key release, stop after 0.6 s without signal, a guard
-process that stops the wheels if the agent dies, bumper/lift/cliff block. On exit it
-turns lidar and wheel power off if the robot is idle.
+`python3 wasd/drive.py` starts a remote control on the computer with camera, lidar map and cleaning
+motors. It sends its scripts over SSH and stores nothing on the robot. For everyday use, the manual
+control in `debot` is preferable.
 
-Run only one instance: a second one that exits cuts the wheel power of the first.
+- Starting it **ends a running cleaning**.
+- Run only one instance: when it ends, it cuts the wheel power.
+- It stops when the key is released, after 0.6 s without a signal, and on bumper, lift or cliff.
+- Keys: B brushes, 0 to 4 suction, M mop, C camera, L lidar, Shift fast, space everything off.

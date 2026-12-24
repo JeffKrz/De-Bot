@@ -1,157 +1,97 @@
-# debot: our replacement for medusa
+# debot
 
-[debot/](../debot/) runs on the robot in place of `medusa` and serves a web app at
-`http://<robot>/`. Python 2.7 standard library only, no Ecovacs server. How it talks to
-`deebot`: [medusa.md](medusa.md).
+`debot` runs on the robot in place of the stock process `medusa` and serves a web app at
+`http://<robot-ip>/`. It needs only the Python 2.7 standard library that is on the robot.
+Installation: [Setup guide](setup.md). Interface to the firmware:
+[Firmware interface](medusa.md).
 
-**No login:** everyone in the home network can control the robot. Do not forward the port.
+**There is no login.** Everyone in the home network can control the robot and watch the camera.
 
-## Use
+## Commands
 
 | Command on the Mac | Effect |
 |---|---|
-| `debot/deploy.sh try` | copies it and replaces `medusa` until the next reboot; goes back by itself after 15 min |
-| `debot/deploy.sh on` | replaces `medusa` permanently (writes `/data/autostart/medusa.sh`) |
-| `debot/deploy.sh off` | brings `medusa` back |
-| `debot/deploy.sh status` | what is running |
+| `debot/deploy.sh` | copies the files only |
+| `debot/deploy.sh try` | copies and replaces `medusa` until the next reboot; returns to `medusa` after 15 minutes |
+| `debot/deploy.sh on` | copies and replaces `medusa` permanently |
+| `debot/deploy.sh off` | restores `medusa` |
+| `debot/deploy.sh status` | shows what is running |
 
-**Since 2026-12-23 22:46 `on` is active:** `medusa` stays off, also after a reboot, until `deploy.sh off`.
-`/etc/rc.d/medusa.sh start` starts nothing (tested by hand); a real reboot was not tested. `try` no
-longer brings `medusa` back when `on` is active. No other script starts `medusa` in normal operation
-(`ft.sh`, a factory test, does); `autoOTA.sh` stops without it, so there are no Ecovacs updates.
+- `ssh deebot touch /tmp/debot.keep` extends a trial beyond 15 minutes.
+- `on` creates `/data/autostart/medusa.sh`. While this file exists, the stock scripts do not
+  start `medusa`, and `try` does not return to it.
+- Log: `/tmp/log/debot.log`. Schedules: `/data/debot/data/`.
 
-To keep a trial running longer: `ssh deebot touch /tmp/debot.keep`. Without the Mac:
-delete `/data/autostart/medusa.sh` on the robot and reboot. Log: `/tmp/log/debot.log`.
-Schedules are stored in `/data/debot/data/`.
+## Functions
 
-## Rooms
+**Cleaning:** everything, selected rooms or a drawn zone; pause, resume, stop, return to the
+station; suction, water level, passes; wear parts; schedule.
 
-Tap a room in the map: name, suction, water, passes, split. Tap several: merge. Only while
-the robot is idle. The values are stored in `deebot` and apply only with the switch "Eigene
-Werte je Raum verwenden". Splitting and merging renumber the rooms: schedule entries
-follow, and are switched off when one of their rooms no longer exists.
+**Rooms:** name, split and merge rooms, set suction, water and passes per room. Possible only
+while the robot is idle. The values per room apply only when "Eigene Werte je Raum
+verwenden" is on. Splitting and merging renumber the rooms; schedule entries are adapted, and
+switched off when one of their rooms no longer exists.
 
-Not reachable? Type `http://` in front: the robot has no https, and some browsers try that first.
+**Live picture:** the camera runs only while someone is watching. Several viewers share one
+stream. About 13 pictures per second of 15 KB each, first picture after 1.5 s. It cannot run
+at the same time as the camera in the WASD tool.
 
-## Live picture
+**Manual control:** driving, brushes, suction and mop, only while the robot is idle, from one
+device at a time. The robot stops when
 
-Button "Live-Bild an". The camera films only while someone watches; several viewers share
-one stream (`GET /api/camera` with header `X-Debot: 1`: `u32` big endian length + JPEG, repeated).
-Tested on the robot: first picture after 1.5 s, 13 pictures/s, 15 KB each, nothing left
-running afterwards. Not at the same time as the WASD app's camera. **No login: everyone in
-the home network can watch.**
+- the key is released, or no command arrives for 0.6 s,
+- the server or the drive process ends (a separate guard process takes over),
+- bumper, lift or cliff sensor report; after a bumper or cliff report backing up stays possible.
 
-## Manual control
+Manual control ends after 60 s without contact to the app, or when the robot starts a task
+itself. In that case the wheel power stays on, because `deebot` hangs if it is cut during a task.
 
-Button "Manuell steuern" (only while idle). Drive, brushes, suction, mop. Differences from the WASD app:
+**Quiet drive:** brushes, fan and mop plate stay off on the way to the chosen room or zone and
+back to the station, see [Cleaning motors](cleaning.md#quiet-drive).
 
-- **Lidar and wheels are switched on together** (`ControlLds` 0) and off again on leaving, only
-  while `deebot` is idle. The WASD app drives with the lidar off, `deebot` may lose its position.
-- When `deebot` starts a task itself (app, button on the robot), manual control ends and leaves
-  the power on. Never cut it during a task, see "Stop does not stop the wheels".
-- Stops: key released, 0.6 s without a command, server gone, drive process dead (guard process),
-  bumper/lifted/cliff. Closes itself after 60 s without the app. One device at a time.
-- Publisher names are fixed (`/debot`, `/debot_guard`), so no dead entries pile up at the master.
+**Not included:** editing no-go zones, room order, several maps, obstacle detection by camera,
+login.
 
-Tested on the robot, standing in the station: open 1 s, commands answered in about 10 ms, lidar on,
-wheels still, closing leaves nothing behind, `deebot` keeps position and charging. **Not tested on the
-robot: driving, brushes, sensors, whether the position stays right while driving** (simulated only).
+## Test status
 
-## Starts, but does not drive
+| Function | State |
+|---|---|
+| Replacing `medusa`, return after 15 minutes | verified |
+| Web app: map, rooms, battery, wear parts | verified |
+| Changing suction, water level and "resume after charging" | verified |
+| Rooms: name, split, merge, values per room | verified; whether a cleaning uses the values per room is untested |
+| Starting one room | verified |
+| Live picture | verified |
+| Restart of `deebot` while `debot` runs | verified, reconnects by itself |
+| Stop, return to the station | failures seen, see [Known issues](known-issues.md) |
+| Manual control | opening, closing and response verified in the station; driving, brushes and sensors only simulated |
+| Quiet drive | motors stay off: verified; switching on at arrival: untested |
+| Clean everything, zone, pause, resume, resetting wear parts, voice prompts, schedule | untested |
+| Permanent operation across a reboot | untested |
 
-Seen 2026-12-23. Not the motors: brushes, lidar and wheels work.
-
-1. After being carried or restarted the robot does not know its position. At a start it
-   searches for 10 to 15 s with brushes and fan running and **stands still meanwhile**.
-2. If it does not find itself, `deebot` drops the chosen room and starts a complete
-   cleaning **with a new map** (`/task/WorkState` changes from type 1 to 0).
-3. When that was stopped, `deebot` stayed on the unfinished map: every start and docking was
-   accepted (`WorkState` working, answer 0) but no `/subtasks/*` began. Way out, tested
-   once: with the robot idle, end `deebot` with `kill -9`; `deebot.sh` starts it again within
-   seconds and it loads the stored map. debot reconnects by itself. The next start found the
-   position after about 9 s and the robot drove from the hall to the kitchen.
-
-Why it did not find itself the first time is not known.
-
-The stored map was untouched in this case. A copy from before is in `/data/debot/karten-*`.
-
-## Does not find the station
-
-Seen 2026-12-23 after cleaning the kitchen (logs `/tmp/log/erg_log.txt`, `/tmp/log/docking.txt`,
-1 unit = 25 mm). Cause only partly known, no fix tested.
-
-- The stored station is there: `chargerdock.json` has `x` 750, `y` 4650 (living room). The
-  cleaning module knew it too (`DOCK 30 186`).
-- The return did not go there but to the map origin: `naviToDesFindPath 0 0`, in the kitchen.
-- The docking code then started without a station (`ChargeInit dock 0 0 500`,
-  `NonePoseHandler`, `rbotDockExplore`) and searched around the kitchen for its infrared signal.
-  It saw only short flickers and restarted the search several times.
-- Why the target was 0, 0 is not known. `fx`, `fy`, `ftheta` (point in front of the station) are
-  0 in the file, but `deebot` also writes 0 there when it saves the station normally, so this
-  proves nothing.
-- Put on the station by hand after a restart of `deebot`: contact and charging at once, position
-  found a few seconds later, station saved again at 1100, 4800, about 0.4 m from and turned 70 degrees
-  against the old entry. **Not tested:** whether it now drives back by itself.
-
-`/map/ManipulateCharger` can change the stored station; its request format is unknown. Do not guess.
-
-## Stop does not stop the wheels
-
-Seen once, 2026-12-23: "Stopp" during the station search ended the task (`WorkState` 07 00,
-app shows "Bereit", brushes and mop off), but `deebot` kept sending about 100
-`/wheel/SetWheelSpeed` per second and the robot kept driving, out of the kitchen. Four more
-stops (`WorkManage` 1/7, 1/5, 2/7, 1/7) were accepted and changed nothing.
-
-The logs show why it drove: the station search inside `deebot` was still running
-(`rbotDockingToChargeInit`, `NonePoseHandler`, `rbotDockExplore` again after the stop). Still
-without a known station, so it explored; that way it got to 1.3 m from the station.
-
-What worked: `/lds/ControlLds` type 1 cuts the power of lidar and wheels (alert 20 appeared
-afterwards). An emergency measure only: `deebot` hung afterwards. `deebot` went on sending drive commands at first, so **check
-`/wheel/SetWheelSpeed` before turning the power back on**. After the next docking command they had
-stopped. Power back on (`ControlLds` type 0): lidar ran again, but the docking code hung. Two docking
-commands were accepted and gave no drive command at all; `docking.txt` got no new lines. Restarting `deebot`
-(`kill -9` while idle) cleared it: no drive commands, map files unchanged. Logs of the failure:
-`/data/debot/*.station.txt`. Do not only kill `deebot`: the wheels keep their last speed.
+With `debot` running and the robot idle: 14 MB RAM, about 4 % CPU.
 
 ## Files
 
 | File | Job |
 |---|---|
-| `ros.py` | minimal ROS client; only its `Publisher` (manual control) registers at the master |
-| `manual.py` | manual control: part in the server, and the drive process it starts |
+| `server.py`, `index.html` | web server and web app |
 | `robot.py` | state and commands |
-| `quiet.py` | brushes, fan and mop plate off on the way to the room and back, see [cleaning.md](cleaning.md) |
-| `schedule.py` | own schedule, does not use the one in `deebot` |
-| `mds.py` | answers `mdsctl`, so `dog.sh` stays calm |
-| `server.py`, `index.html` | web server and app |
+| `ros.py` | minimal ROS client |
+| `manual.py` | manual control: server part and drive process |
+| `quiet.py` | quiet drive |
+| `schedule.py` | schedule; the one in `deebot` is not used |
+| `mds.py` | answers `mdsctl`, required by the stock script `dog.sh` |
 | `video.py` | live picture; starts `camera.py`, which `deploy.sh` copies from `wasd/` |
-| `run.sh`, `deploy.sh` | switching, on the robot and from the Mac |
+| `deploy.sh`, `run.sh` | installation and switching, on the Mac and on the robot |
 
-Tests without a robot: `python3 -m unittest discover debot/tests` (against a simulated `deebot`).
+Tests without a robot, against a simulated `deebot`:
 
-## Tested on the robot, 2026-12-23
+```sh
+python3 -m unittest discover debot/tests
+```
 
-15 minutes in place of `medusa`, robot idle and not in the station:
+## Camera stream
 
-- `deebot` kept running through the switch and back (same process); after 15 min
-  `medusa` returned by itself and reconnected to the cloud. No cloud connection seen in between.
-- App with map, rooms, battery and wear parts; clock set over the network.
-- Suction, water level and "resume after charging" changed, read back, set back.
-- `dog.sh` got its answer and restarted nothing. 14 MB RAM, about 4 % CPU.
-
-Room editing, tested later the same day: suction and passes of a room changed, found in
-`showspotareas.json`, set back; switch "own values per room" on and off.
-
-Naming, splitting and merging rooms: used by the owner on the robot.
-
-**Not tested on the robot:** the quiet drive to a room up to the arrival (`quiet.py`; motors stay off was recorded),
-whether a cleaning run really uses the values per room, cleaning all or a zone, a run to its end, pause, resume,
-charging, voice prompts, a schedule firing, reboot. Starting one room and
-a restart of `deebot` while debot runs: tested. The start commands match what `medusa` sends, byte for byte in length and
-content, checked only against recordings.
-
-## Not included
-
-Editing no-go zones (existing ones stay active in `deebot`), room order, several maps,
-obstacle detection by camera, login.
+`GET /api/camera` with the header `X-Debot: 1` returns an endless sequence of pictures, each as
+`u32` length (big endian) followed by the JPEG data.

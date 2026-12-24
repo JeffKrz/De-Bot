@@ -1,129 +1,104 @@
-# Rooting the Ecovacs Deebot T9 AIVI for custom-firmware development
+# Rooting the Ecovacs Deebot T9 AIVI
 
-Goal: get **persistent wireless root access** to an Ecovacs Deebot T9 AIVI as a
-development/test base for building custom firmware. This documents how root was
-obtained and how wireless access was made persistent.
+The robot ships with no SSH server and an unknown serial login password. Root is obtained
+over the serial port by interrupting U-Boot, then made wireless and persistent through the
+`/data/autostart` hook, and finally secured with key-based SSH. The end state is
+`ssh root@<robot-ip>` with a public key; the serial port stays as a way back.
 
-> ⚠️ Security note: the method below ends with a **passwordless root shell over
-> telnet, open to the whole LAN**. That is acceptable for a closed dev network
-> but must be replaced with key-based SSH (dropbear) before any real use. See
-> [Next steps](#next-steps).
+This was carried out on one robot with firmware 1.4.9. Another unit or firmware version may
+differ. Marks follow the [conventions](README.md#conventions-in-the-documentation):
+*(recorded)*, *(from code)*, *(untested)*; everything else is verified on the robot.
 
----
+> **During rooting the robot runs passwordless telnet, open to the whole network** (step 3).
+> It is an open root shell. Remove it as soon as SSH works (step 5). Do this only on a network
+> you trust, and see [Network](docs/network.md) for the open ports afterward.
 
-## 1. Hardware / device facts
+## Device facts
 
 | Item | Value |
-|------|-------|
-| Device | Ecovacs Deebot T9 AIVI (board self-identifies as `t9like`) |
-| SoC | Rockchip PX30 / RK3326, "Ecovacs PX30 + RK1608 AI & CV board", `board=evb_px30` |
+|---|---|
+| Device | Ecovacs Deebot T9 AIVI, board self-identifies as `t9like` |
+| SoC | Rockchip PX30 / RK3326 |
 | Bootloader | U-Boot 2017.09, `bootdelay=0` |
 | Kernel | Linux 4.4.185 aarch64 |
-| rootfs | `/dev/rkflash0p9`, **squashfs, read-only** |
-| data | `/dev/rkflash0p10`, **ext4, read-write**, mounted at `/data` |
-| Console | `console=ttyFIQ0` (Rockchip FIQ debugger, shared/noisy) |
 | Hostname | `deboot` |
-| SSH server | **none** (no dropbear/openssh); busybox provides `telnetd`, `telnet`, `nc`, `adbd`, `vsftpd` |
+| rootfs | `/dev/rkflash0p9`, squashfs, read-only |
+| data | `/dev/rkflash0p10`, ext4, read-write, mounted at `/data` |
+| Console | `console=ttyFIQ0`, 115200 baud |
+| SSH server | none. busybox provides `telnetd`, `telnet`, `nc` |
 
-## 2. UART wiring
+Partition layout and free space: [System resources](docs/resources.md#flash).
 
-A 3.3 V USB‑UART adapter (FTDI TTL232R‑3V3) is connected to the robot's debug
-header and to a Linux host (referred to as `desktop`) as `/dev/ttyUSB0`.
+## What you need
 
-- Settings: **115200 baud, 8N1, no flow control.**
-- Cross TX/RX, common GND, do **not** connect the 5 V line (3.3 V logic).
+- A 3.3 V USB-UART adapter (for example FTDI TTL232R-3V3). **Do not connect the 5 V line**;
+  the logic is 3.3 V.
+- A computer for the serial console and for the one-time cross build of dropbear.
+- Physical access to the robot's debug header.
 
-```bash
-# on the UART host, open the serial console inside a tmux session
+## 1. Connect the serial console
+
+Wire the adapter to the debug header: cross TX/RX, common ground, 5 V left unconnected.
+Settings are **115200 baud, 8N1, no flow control**. A wrong baud rate produces garbage
+characters, not silence; if nothing arrives at all, check for a loose contact.
+
+```sh
 tmux new-session -d -s uart -x 160 -y 50 "socat -,rawer,escape=0x1d /dev/ttyUSB0,clocal=1"
 stty -F /dev/ttyUSB0 115200 raw -echo cs8 -parenb -cstopb -crtscts -ixon -ixoff clocal
-tmux pipe-pane -t uart "cat >> ~/uart-console.log"   # log everything
-tmux attach -t uart                                   # detach with Ctrl-B then D
+tmux pipe-pane -t uart "cat >> uart-console.log"   # log everything
+tmux attach -t uart                                # detach with Ctrl-B then D
 ```
 
-First contact troubleshooting that actually mattered: the very first attempts
-received 0 bytes because of a loose jumper/contact — once seated, the robot's
-boot output appeared. The correct baud is **115200** (a wrong baud yields
-garbage characters, not silence).
+A normal boot ends at a login prompt. The serial root password is derived from the serial
+number, but the generator that computes it does not cover the T9 (see
+[below](#why-not-the-serial-password)), so root is taken through U-Boot instead.
 
-## 3. The serial login wall
+## 2. Get a root shell through U-Boot
 
-The boot leaves a getty on the console:
+U-Boot polls the serial line for a key press at boot. Despite `bootdelay=0` it can still be
+interrupted by streaming `0x03` (Ctrl+C) continuously across power-on, so a byte is already
+waiting when it polls.
 
-```
-deboot login:
-Password:
-Login incorrect
-```
+Detect the real boot by its **content** (`U-Boot`, `DRAM:`, `Hit key to stop`), not by
+counting bytes: the getty echoes the `^C` characters and fools a counter. On the banner, send
+a tight continuous burst of `0x03` for about 2.5 s to hit the autoboot check.
 
-The Ecovacs serial root password is **serial-number-derived**. Dennis Giese's
-generator computes it:
-
-- <https://builder.dontvacuum.me/ecopassword.php> — POSTs `type` +
-  `string` (serial under the dustbin), returns the password.
-- Output format: `base64("<sha256hex>  -\n")` (base64 of the **text** output of
-  `sha256sum` on stdin, *not* the raw digest).
-
-**Problem:** the generator only offers `goat, x1, x2, t20, t30, ac (Airbot Z1),
-900 (9x0 series)` — **no T9**. None of those 7 passwords worked for this device,
-and the server-side token cannot be reverse-engineered from the hashes. So the
-UART login password for the T9 is unknown. Root was obtained via U-Boot instead.
-
-## 4. Getting root via U-Boot (`init=/bin/sh`)
-
-U-Boot can be interrupted with **Ctrl+C** even though `bootdelay=0`, by streaming
-`0x03` continuously into the serial line across power-on so a byte is waiting
-when U-Boot polls.
-
-```python
-# pseudo: open /dev/ttyUSB0, then while waiting for power-on:
-#   os.write(fd, b'\x03'); sleep(0.03)
-# detect the real boot by CONTENT ("U-Boot"/"DRAM:"/"Hit key to stop"),
-# NOT by a byte counter (getty echoes ^C and fools a counter).
-# On banner -> tight continuous 0x03 blast ~2.5 s to hit the autoboot check.
-```
-
-At the `=>` prompt:
+At the `=>` prompt, append `init=/bin/sh` to the kernel arguments and boot. This build has no
+`boot` command, so use `run bootcmd`:
 
 ```text
-=> printenv bootcmd
-bootcmd=boot_android ${devtype} ${devnum};bootrkp;run distro_bootcmd;
 => printenv bootargs
 bootargs=storagemedia=nand androidboot.storagemedia=nand androidboot.mode=normal
-
-# append init=/bin/sh and boot. NOTE: this build has no `boot` command, use run bootcmd
 => setenv bootargs "${bootargs} init=/bin/sh rw"
 => run bootcmd
 ```
 
-Result: kernel boots straight into a **passwordless root shell** on the serial
-console (`/ #`, `uid=0`). The rootfs is squashfs (read-only) — `rw` does not make
-it writable.
+The kernel then boots straight into a passwordless root shell (`/ #`, `uid=0`). `rw` does not
+make the rootfs writable; it is squashfs.
 
-### Watchdog gotcha
-
-In `init=/bin/sh` no daemon pets the **hardware watchdog**, so the board
-**resets itself after a few minutes**. Either work fast, or disable it first:
+**Watchdog:** in `init=/bin/sh` nothing feeds the hardware watchdog, so the board resets after
+a few minutes. Disable it first, then work without time pressure:
 
 ```sh
 echo V > /dev/watchdog 2>/dev/null
 echo V > /dev/watchdog0 2>/dev/null
 ```
 
-## 5. Persistent access via the `/data/autostart` hook
+`init=/bin/sh` was never stored with `saveenv`, so the next normal power cycle boots the stock
+system again.
 
-`/etc/rc.sysinit` runs the daemons listed in `/etc/rc.conf`; one of them,
-`/etc/rc.d/autostart.sh`, executes **every `/data/autostart/*.sh`** at boot:
+## 3. Make root access wireless and persistent
+
+At boot `/etc/rc.sysinit` runs the daemons from `/etc/rc.conf`; one of them,
+`/etc/rc.d/autostart.sh`, executes every `/data/autostart/*.sh` *(from code)*:
 
 ```sh
-# /etc/rc.d/autostart.sh (excerpt)
 APPS=`ls /data/autostart/*.sh`
 for apps in ${APPS}; do ${apps} start; done
 ```
 
-`/data` is writable (ext4). Since the rootfs is read-only, this is the clean
-persistence point. From the `init=/bin/sh` root shell (watchdog disabled), mount
-`/data` and drop a start script — all quickly, in one pass:
+`/data` is writable and the rootfs is not, so this is the place for persistent changes. From
+the U-Boot root shell (watchdog disabled), mount `/data` and install a telnet hook:
 
 ```sh
 mount -t ext4 /dev/rkflash0p10 /data
@@ -139,104 +114,70 @@ chmod +x /data/autostart/telnet.sh
 sync
 ```
 
-`telnetd -l /bin/sh` launches a shell directly instead of `/bin/login`, so it
-needs **no password** — sidestepping the unknown root password entirely.
+`telnetd -l /bin/sh` runs a shell directly instead of `/bin/login`, so it needs no password
+and sidesteps the unknown root password. Power-cycle for a normal boot. Once Wi-Fi is up,
+`autostart.sh` starts `telnetd`.
 
-Then power-cycle for a **normal** boot (the `init=/bin/sh` bootarg was never
-saved with `saveenv`, so a normal boot returns automatically). On normal boot
-Wi‑Fi comes up and `autostart.sh` starts `telnetd`.
+Find the robot on the network and connect. Give it a fixed address in the router first:
 
-## 6. Verifying wireless root
-
-Find the robot on the LAN (replace `192.168.1` with your network) and connect:
-
-```bash
-# scan the local network for an open telnet port
-for net in 192.168.1; do
-  for i in $(seq 1 254); do (nc -z -w1 $net.$i 23 2>/dev/null && echo "open $net.$i") & done
+```sh
+for i in $(seq 1 254); do
+  (nc -z -w1 192.168.1.$i 23 2>/dev/null && echo "open 192.168.1.$i") &
 done; wait
-# -> open <robot-ip>
 
-telnet <robot-ip>        # immediate root shell, no login
+telnet <robot-ip>      # immediate root shell, no login
 ```
 
-Verified over the network:
+## 4. Replace telnet with key-based SSH
 
-```text
-id        -> uid=0(root) gid=0(root)
-uname -a  -> Linux deboot 4.4.185 ... aarch64
-hostname  -> deboot
-ip        -> <robot-ip> (DHCP, may change)
-```
+Build a static dropbear, install it on `/data`, and run it from the autostart hook.
 
-The UART console remains as a recovery fallback.
+### Build
 
-## 7. Current state
-
-- ✅ Persistent **wireless root** over telnet (`telnet <robot-ip>`), survives reboot.
-- ✅ UART 115200 fallback via `desktop:/dev/ttyUSB0`.
-- ⚠️ Access is **unauthenticated and unencrypted** on the LAN.
-
-## Next steps
-
-1. **Install dropbear** (static aarch64) for real SSH — from a trusted binary you
-   provide or built from official source; **do not** pull an untrusted binary.
-   Place it on `/data`, generate host keys on `/data`.
-2. Switch the autostart hook from `telnetd` to **dropbear with a public key**, then
-   **disable telnet**.
-3. Build the firmware dev base: own services in `/data/autostart`, incrementally
-   replace the cloud daemons (`medusa`, `deebot`), all testable over SSH.
-
----
-
-*Rooted via U-Boot `init=/bin/sh` because the T9 is not covered by the Ecovacs
-password generator. Device: `deboot` / Rockchip PX30 / squashfs root + ext4
-`/data`.*
-
----
-
-## 8. SSH access via dropbear (added)
-
-Passwordless telnet was augmented with **key-based SSH** using a statically built
-dropbear. Telnet is kept as a fallback.
-
-### Build (on `desktop`, cross-compiled in a podman container)
-
-Debian container + `gcc-aarch64-linux-gnu` + `libc6-dev-arm64-cross`, dropbear
-2026.95 from the official site. The binary **must be classic static, non-PIE** —
-a static-PIE (Debian's default even with `-static`) **segfaults** on the robot's
-glibc 2.23 / kernel 4.4. Force non-PIE at link time:
+Cross-compile on a Linux machine (for example in a Debian container with
+`gcc-aarch64-linux-gnu` and `libc6-dev-arm64-cross`), using dropbear 2026.95 or newer from the
+official site. The binary **must be classic static, not static-PIE**: a static-PIE binary,
+which is Debian's default even with `-static`, segfaults on the robot's glibc 2.23 and kernel
+4.4. Force non-PIE at link time:
 
 ```sh
 printf '#define DROPBEAR_SVR_PASSWORD_AUTH 0\n#define DROPBEAR_CLI_PASSWORD_AUTH 0\n' > localoptions.h
 ./configure --host=aarch64-linux-gnu CC=aarch64-linux-gnu-gcc --disable-zlib
 make MULTI=1 PROGRAMS="dropbear dropbearkey dbclient dropbearconvert" \
      LDFLAGS="-static -no-pie" dropbearmulti
-# verify: `file` must say "statically linked"; `readelf -l` must show NO INTERP segment
 ```
 
-(Password auth is disabled: `crypt()` is absent from the cross sysroot, and the
-read-only `/etc/shadow` password is unknown anyway → pubkey only.)
+Verify the result: `file` must report "statically linked", and `readelf -l` must show no
+`INTERP` segment. Password authentication is compiled out: `crypt()` is absent from the cross
+sysroot, and the read-only `/etc/shadow` password is unknown, so only public keys are used.
 
-### Deploy to the robot (`/data`)
+### Deploy
 
-- `dropbearmulti` → `/data/dropbear/` (transferred via `nc`).
-- Host key: `dropbearmulti dropbearkey -t ed25519 -f /data/dropbear/hk_ed25519`.
-- Two read-only-rootfs workarounds (both done as bind-mounts at boot):
-  - **authorized_keys**: root's home `/root` is read-only, so keys live in
-    `/data/root/.ssh/authorized_keys` (0600, dir 0700) and `/data/root` is
-    **bind-mounted over `/root`** so dropbear (pw_dir=`/root`) finds them.
-  - **invalid shell**: dropbear rejects root because `/etc/shells` lists only
-    `/bin/bash` ("User 'root' has invalid shell, rejected"). Fix: a custom
-    `/data/etc/shells` (containing `/bin/sh`) **bind-mounted over `/etc/shells`**.
-- Authorized keys installed: desktop `~/.ssh/id_ed25519`, Mac `~/.ssh/id_ed25519`
-  and `~/.ssh/id_ecdsa`.
+Transfer `dropbearmulti` to the robot over `nc` (telnet from step 3) into `/data/dropbear/`,
+then generate a host key and place your public key:
+
+```sh
+/data/dropbear/dropbearmulti dropbearkey -t ed25519 -f /data/dropbear/hk_ed25519
+mkdir -p /data/root/.ssh /data/etc
+# paste your SSH public key:
+cat > /data/root/.ssh/authorized_keys
+chmod 700 /data/root/.ssh && chmod 600 /data/root/.ssh/authorized_keys
+echo /bin/sh > /data/etc/shells
+```
+
+Two bind mounts work around the read-only rootfs, and are set up at every boot by the hook
+below:
+
+- **authorized_keys:** `/root` is read-only, so the keys live in `/data/root` and it is bind
+  mounted over `/root`, where dropbear looks (`pw_dir=/root`).
+- **shell:** dropbear rejects root because `/etc/shells` lists only `/bin/bash` ("User 'root'
+  has invalid shell, rejected"). A `/data/etc/shells` containing `/bin/sh` is bind mounted over
+  it.
 
 ### Persistence
 
-`/data/autostart/dropbear.sh` (run at boot by `/etc/rc.d/autostart.sh`):
-
 ```sh
+cat > /data/autostart/dropbear.sh <<'EOF'
 #!/bin/sh
 DB=/data/dropbear
 case "$1" in
@@ -247,12 +188,39 @@ case "$1" in
   stop)
     killall dropbearmulti 2>/dev/null ;;
 esac
+EOF
+chmod +x /data/autostart/dropbear.sh
+sync
 ```
 
-Verified: `ssh root@<robot-ip>` from both desktop and Mac → `uid=0(root)`, `deboot`.
+Reboot and confirm `ssh root@<robot-ip>` logs in with the key. The running process is
+`dropbearmulti` (its `argv[0]`), so stop it with `killall dropbearmulti`, not `killall
+dropbear`.
 
-> Note: the server process is `dropbearmulti` (argv[0]), so stop it with
-> `killall dropbearmulti`, not `killall dropbear`.
+## 5. Remove telnet
 
-To close the open telnet once SSH is trusted, delete `/data/autostart/telnet.sh`.
-Done on our robot 2026-12-23, see [docs/network.md](docs/network.md).
+With SSH working, open a **new** SSH session to confirm it, then remove the passwordless
+telnet:
+
+```sh
+rm /data/autostart/telnet.sh
+killall telnetd
+sync
+```
+
+The ways in are now SSH and the serial console. Closing the remaining vendor port is part of
+the [setup guide](docs/setup.md#4-block-the-internet-and-close-ports); open ports are listed in
+[Network](docs/network.md#open-ports).
+
+## Why not the serial password
+
+Background, not needed for rooting. The Ecovacs serial root password is derived from the serial
+number. Dennis Giese's generator at `builder.dontvacuum.me/ecopassword.php` computes it: it
+POSTs a device `type` plus the serial number (under the dust bin) and returns
+`base64("<sha256hex>  -\n")`, the base64 of the text output of `sha256sum`, not of the raw
+digest.
+
+The generator offers `goat, x1, x2, t20, t30, ac, 900` but **no T9**. None of those seven
+passwords works on this device, and the password cannot be reconstructed from the hashes
+without the server-side token. The serial login therefore stays unusable, which is why root is
+taken through U-Boot.

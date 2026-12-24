@@ -1,62 +1,59 @@
-# Network: open ports, internet access, access from outside
+# Network
 
-Checked on the robot 2026-12-23. **T** = tested, **C** = only read from scripts.
+Goal: no connection from the robot to the internet and no access from outside, while the home
+network keeps working. Installation: [Setup guide](setup.md#4-block-the-internet-and-close-ports).
 
-## Result
+## Internet block
 
-- No internet access any more: [robot/nointernet.sh](../robot/nointernet.sh), installed as
-  `/data/autostart/nointernet.sh` (**T**, but not yet over a reboot).
-- `medusa`, the only process with cloud connections, is off and stays off after a reboot
-  (`/data/autostart/medusa.sh`, see [debot.md](debot.md)).
-- Router (Fritzbox): no UPnP port forwardings, IPv6 firewall on, no IPv6 pinholes allowed
-  (asked over UPnP, **T**). Not tested from a real outside connection.
+[robot/nointernet.sh](../robot/nointernet.sh) runs at boot from `/data/autostart`. The robot has
+no `iptables`, so the block works through routing:
 
-## The block
-
-| Part | Why |
+| Measure | Reason |
 |---|---|
-| `ip route add unreachable default` (metric 0) | wins over the route from `dhcpcd` (metric 302). The home network has its own route and still works |
-| `disable_ipv6` = 1 for `default`, `wlan0`, `wlan1` | the robot had a public IPv6 address; SSH and port 8888 listened on it |
+| `ip route add unreachable default` with metric 0 | takes precedence over the DHCP route (metric 302). The home network has its own route and stays reachable |
+| `disable_ipv6` = 1 for `default`, `wlan0`, `wlan1` | the robot otherwise gets a public IPv6 address on which SSH listens |
 
-There is no `iptables` on the robot. Undo: `/data/autostart/nointernet.sh stop`, permanently:
-delete the file and reboot.
+`nointernet.sh status` shows the state, `stop` lifts the block.
 
-Tested: connections to 1.1.1.1 fail with "No route to host", no IPv6 address, app, SSH and clock work.
+Limits:
 
-Limits: the router still answers DNS queries for the robot. Anyone with root can undo the
-block, and a factory reset probably deletes it. A second lock belongs in the router
-(block internet access for the device).
+- The router still answers DNS queries from the robot.
+- Anyone with root access can lift the block, and a factory reset deletes it.
+- Therefore also block the device in the router, and check there that no port forwardings, UPnP
+  forwardings or IPv6 openings exist.
 
-The clock comes from the router (`ntpd -p <gateway>`, `clock()` in `server.py`), no longer
-from `pool.ntp.org`.
+`debot` takes the time from the router (NTP at the default gateway).
 
-## Open ports in the home network
+## Open ports
 
-| Port | Process | Login | |
+| Port | Process | Login | State |
 |---|---|---|---|
-| 22 | dropbear | key only | |
-| 80 | debot | none | anyone at home can drive and see the camera |
+| 22 | dropbear | key only | open |
+| 80 | `debot` | none | open |
+| 23 | `telnetd` | none, root at once | closed by deleting `/data/autostart/telnet.sh` |
+| 8888 | `goahead`, vendor web server of unknown purpose | unknown | closed by [robot/closeports.sh](../robot/closeports.sh) |
 
-Closed 2026-12-23 (**T**, but not yet over a reboot):
+The read-only system starts `goahead` at every boot; `closeports.sh` ends it afterwards. ROS
+(11311) and audio (8081) listen only on 127.0.0.1.
 
-- 23, `telnetd` (root without login): `/data/autostart/telnet.sh` deleted. Ways in are now SSH
-  and the serial port. To get it back, see [the rooting guide](../deebot-t9-rooting.md).
-- 8888, `goahead` (vendor web server, purpose unknown): the read-only system starts it at every
-  boot, [robot/closeports.sh](../robot/closeports.sh) in `/data/autostart` ends it again.
+`netstat` on the robot does not show IPv6 sockets. Check `/proc/net/tcp6` as well.
 
-All others (ROS 11311, audio 8081) listen on 127.0.0.1 only. **`netstat` on the robot does not
-show IPv6 sockets**: 22 (and 8888 before) appear only in `/proc/net/tcp6`.
+## Stock processes with internet access
 
-## What could go to the internet
-
-| | State |
+| Process | State after the conversion |
 |---|---|
-| `medusa`, `ecoSystem` (cloud, app, live video) | off; returns with `deploy.sh off`, then stopped by the block |
-| `autoOTA.sh` (cron, hourly) | runs, but exits without `medusa` (**T**, log) |
-| `rsyslog.sh` (contains a log server, 120.79.101.31) | disabled in `/etc/rc.conf`, not running |
+| `medusa`, `ecoSystem`: cloud, app, live video | not started |
+| `autoOTA.sh`: updates, hourly | exits at once without `medusa` |
+| `rsyslog.sh`: remote log server | disabled in `/etc/rc.conf`, not running |
 | `adbd.sh`, `vsftpd.sh` | disabled in `/etc/rc.conf`, not running |
 
 ## Setup Wi-Fi
 
-A short press on the Wi-Fi key opens a Wi-Fi `ECOVACS_xxxx` **without a password** (**C**).
-Anyone in radio range could then reach the open ports, so do not bring telnet back.
+A short press on the Wi-Fi key opens a Wi-Fi `ECOVACS_xxxx` without a password *(from code)*.
+Anyone in radio range could then reach the open ports. This is one more reason not to leave
+telnet running.
+
+## Test status
+
+Block, closed ports and IPv6 are verified on the running robot. Untested: the state after a
+reboot, and access from a real outside connection.

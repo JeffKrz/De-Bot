@@ -1,35 +1,70 @@
-# De-Bot: custom firmware for the Ecovacs Deebot T9 AIVI
+# De-Bot: local control for the Ecovacs Deebot T9 AIVI
+
+De-Bot replaces the cloud part of the robot's firmware. The robot is controlled through a
+web app that runs on the robot itself, without Ecovacs servers, account or app. Motor
+control, mapping, navigation and docking still come from the stock firmware.
 
 > **Unofficial project.** Not affiliated with or endorsed by Ecovacs. Product names
 > belong to their owners. Use it only on a device you own, and at your own risk: it can
 > damage the robot, and you may lose the warranty.
 >
-> **Stay close when the robot drives.** It has once kept driving after a stop command, see
-> [docs/debot.md](docs/debot.md#stop-does-not-stop-the-wheels).
+> **Stay close when the robot drives.** The stock firmware can keep driving after a stop
+> command, see [Known issues](docs/known-issues.md#robot-keeps-driving-after-stop).
 >
 > **Home network only, never forward a port.** `debot` has no login: everyone in the network
 > can control the robot and watch its camera. The telnet access from the rooting guide is an
 > open root shell; remove it as soon as SSH works.
 
+## Converting a robot
+
+1. [Get root and SSH access](deebot-t9-rooting.md).
+2. [Follow the setup guide](docs/setup.md): backup, `debot`, internet block, open ports.
+
+Everything here was developed on a single robot with firmware 1.4.9. Another firmware
+version may use different interfaces.
+
+## Documentation
+
+| Setup and operation | |
+|---|---|
+| [Rooting](deebot-t9-rooting.md) | Root access, SSH, autostart hook |
+| [Setup guide](docs/setup.md) | Converting a rooted robot step by step |
+| [debot](docs/debot.md) | The web app and server: use, behavior, internals, test status |
+| [Network](docs/network.md) | Internet block, open ports |
+| [Backup](docs/backup.md) | Creating and checking a full backup |
+| [Known issues](docs/known-issues.md) | Faults, remedies, approaches that failed |
+
+| Technical reference | |
+|---|---|
+| [Firmware interface](docs/medusa.md) | Processes, start scripts, ROS services and topics |
+| [Drive control](docs/drive-control.md) | Wheels, lidar power, safety sensors |
+| [Cleaning motors](docs/cleaning.md) | Brushes, fan, mop plate |
+| [Camera](docs/camera.md) | Capture, exposure, live picture |
+| [Lidar](docs/lidar.md) | Data format, position |
+| [System resources](docs/resources.md) | Flash, RAM, CPU, firmware updates |
+
+| Planning | |
+|---|---|
+| [Roadmap](docs/roadmap.md) | Remaining work, replacing the rest of the firmware |
+| [Kernel and ROS 2](docs/modern-kernel-ros.md) | Feasibility of a newer platform |
+
+## Repository
+
 | Path | Content |
 |---|---|
-| [deebot-t9-rooting.md](deebot-t9-rooting.md) | Root access, U-Boot, SSH, autostart hook |
-| [docs/drive-control.md](docs/drive-control.md) | How driving, lidar, brushes and sensors are controlled |
-| [docs/camera.md](docs/camera.md) | Front camera: capture, exposure, live picture |
-| [docs/lidar.md](docs/lidar.md) | Lidar data format, position, live map |
-| [docs/cleaning.md](docs/cleaning.md) | Brushes, suction levels, mop plate and water levels |
-| [docs/medusa.md](docs/medusa.md) | How `medusa` and `deebot` work together, services and messages |
-| [docs/debot.md](docs/debot.md) | Our replacement for `medusa`: use, switching, what was tested |
-| [docs/network.md](docs/network.md) | Open ports, internet block, access from outside |
-| [docs/backup.md](docs/backup.md) | What is backed up, how to check it, what restoring would need |
-| [docs/roadmap.md](docs/roadmap.md) | Replacing the stock firmware: stages, open questions |
-| [docs/resources.md](docs/resources.md) | Flash, RAM, CPU, partitions, updates: how much room there is |
-| [debot/](debot/) | Web app and server that replace `medusa` on the robot: `debot/deploy.sh try` |
-| [robot/](robot/) | Scripts that run on the robot: internet block, closing ports |
-| [wasd/](wasd/) | Browser WASD remote with live camera, lidar map and cleaning controls: `python3 wasd/drive.py` |
+| [debot/](debot/) | Server and web app, run on the robot |
+| [robot/](robot/) | Boot scripts for the robot: internet block, closing ports |
+| [wasd/](wasd/) | Development tool: remote control from a computer over SSH |
 
-Findings about the robot are recorded in `docs/`. Mark what was tested on the
-robot and what was only read from code.
+## Conventions in the documentation
+
+Statements are **verified on the robot** unless marked otherwise:
+
+| Mark | Meaning |
+|---|---|
+| *(recorded)* | seen in the live traffic of the stock firmware, not used by us |
+| *(from code)* | read from scripts or binaries, never observed |
+| *(untested)* | expected to work, not tried |
 
 ## License
 
