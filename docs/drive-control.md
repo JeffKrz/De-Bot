@@ -74,13 +74,13 @@ mdsctl wifihandler '{"todo":"IOTtest","td":"getBattery","cmd":"{}"}'
 ```
 
 `cmd` is a JSON string. Working: `getBattery`, `getChargeState`, `getError`, `getCleanInfo_V2` and
-`clean`. `clean` with `{"act":"stop"}` ends the current task. `debot` answers these commands as well.
+`clean`. `clean` with `{"act":"stop"}` ends the current task. `connectivity` answers these commands as well.
 `move` is unsuitable, see [Known issues](known-issues.md#approaches-that-failed).
 
 ## Programming on the robot
 
 - Python 2.7 without `zlib` and `roscpp`. `rospy` needs a stub for `roscpp` as well as `ROS_ROOT` and
-  `ROS_PACKAGE_PATH`, see `wasd/agent.py`. `debot/ros.py` works without `rospy`.
+  `ROS_PACKAGE_PATH`, see `wasd/agent.py`. `connectivity/ros.py` works without `rospy`.
 - Old busybox: `timeout -t 5 cmd`.
 - The system clock runs in UTC.
 
@@ -88,7 +88,7 @@ mdsctl wifihandler '{"todo":"IOTtest","td":"getBattery","cmd":"{}"}'
 
 `python3 wasd/drive.py` starts a remote control on the computer with camera, lidar map and cleaning
 motors. It sends its scripts over SSH and stores nothing on the robot. For everyday use, the manual
-control in `debot` is preferable.
+control in `connectivity` is preferable.
 
 - Starting it **ends a running cleaning**.
 - Run only one instance: when it ends, it cuts the wheel power.

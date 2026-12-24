@@ -2,5 +2,5 @@
 
 DOMAIN = "debot"
 
-# Index = value in debot
+# Index = value in connectivity
 FAN_SPEEDS = ["quiet", "normal", "strong", "max"]

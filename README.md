@@ -11,14 +11,14 @@ control, mapping, navigation and docking still come from the stock firmware.
 > **Stay close when the robot drives.** The stock firmware can keep driving after a stop
 > command, see [Known issues](docs/known-issues.md#robot-keeps-driving-after-stop).
 >
-> **Home network only, never forward a port.** `debot` has no login: everyone in the network
+> **Home network only, never forward a port.** `connectivity` has no login: everyone in the network
 > can control the robot and watch its camera. The telnet access from the rooting guide is an
 > open root shell; remove it as soon as SSH works.
 
 ## Converting a robot
 
 1. [Get root and SSH access](deebot-t9-rooting.md).
-2. [Follow the setup guide](docs/setup.md): backup, `debot`, internet block, open ports.
+2. [Follow the setup guide](docs/setup.md): backup, `connectivity`, internet block, open ports.
 
 Everything here was developed on a single robot with firmware 1.4.9. Another firmware
 version may use different interfaces.
@@ -29,7 +29,8 @@ version may use different interfaces.
 |---|---|
 | [Rooting](deebot-t9-rooting.md) | Root access, SSH, autostart hook |
 | [Setup guide](docs/setup.md) | Converting a rooted robot step by step |
-| [debot](docs/debot.md) | The web app and server: use, behavior, internals, test status |
+| [connectivity](docs/connectivity.md) | The web app and server: use, behavior, internals, test status |
+| [Own sounds](docs/audio.md) | Replacing voice prompts, volume, formats |
 | [Network](docs/network.md) | Internet block, open ports |
 | [Backup](docs/backup.md) | Creating and checking a full backup |
 | [Known issues](docs/known-issues.md) | Faults, remedies, approaches that failed |
@@ -52,7 +53,7 @@ version may use different interfaces.
 
 | Path | Content |
 |---|---|
-| [debot/](debot/) | Server and web app, run on the robot |
+| [connectivity/](connectivity/) | Server and web app, run on the robot |
 | [robot/](robot/) | Boot scripts for the robot: internet block, closing ports |
 | [wasd/](wasd/) | Development tool: remote control from a computer over SSH |
 

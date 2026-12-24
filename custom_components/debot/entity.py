@@ -30,5 +30,5 @@ class DebotEntity(CoordinatorEntity):
 
     @property
     def available(self) -> bool:
-        """Only while debot and the robot software behind it answer."""
+        """Only while connectivity and the robot software behind it answer."""
         return super().available and bool(self.coordinator.data["online"])

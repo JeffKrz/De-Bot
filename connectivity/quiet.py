@@ -9,7 +9,7 @@ from __future__ import print_function
 import struct, threading, time
 import ros
 
-NAME = "/debot_quiet"
+NAME = "/connectivity_quiet"
 MOTOR = "/motor/ControlMotor"
 TOPICS = {MOTOR: ("motor/ControlMotor", "8996f48ca99435163ff361bc18c06ab7")}
 # (Typ, Regelart, Wert) wie die Firmware selbst alles ausschaltet

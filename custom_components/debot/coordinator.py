@@ -25,7 +25,7 @@ KEYS = ("online", "state", "task", "battery", "docked", "charge", "errors",
 
 
 class DebotCoordinator(DataUpdateCoordinator):
-    """State pushed by debot, plus the rooms, which are read when they may have changed."""
+    """State pushed by connectivity, plus the rooms, which are read when they may have changed."""
 
     config_entry: ConfigEntry
 
@@ -78,7 +78,7 @@ class DebotCoordinator(DataUpdateCoordinator):
             return
         self._rooms_busy = True
         self.config_entry.async_create_background_task(
-            self.hass, self._load_rooms(key), "debot rooms"
+            self.hass, self._load_rooms(key), "connectivity rooms"
         )
 
     async def _load_rooms(self, key: tuple) -> None:

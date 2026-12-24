@@ -1,8 +1,8 @@
 # Home Assistant
 
-[custom_components/debot/](../custom_components/debot/) connects Home Assistant to the `debot`
+[custom_components/debot/](../custom_components/debot/) connects Home Assistant to the `connectivity`
 server on the robot. Nothing is changed or installed on the robot, no cloud, no extra packages.
-Needs Home Assistant **2026.3** or newer (cleaning by area) and a robot running [debot](debot.md).
+Needs Home Assistant **2026.3** or newer (cleaning by area) and a robot running [connectivity](connectivity.md).
 
 *(untested)* in a real Home Assistant and with the real robot, see [Tests](#tests).
 
@@ -19,7 +19,7 @@ By hand:
 3. Settings → Devices & services → Add integration → "De-Bot", enter the IP address of the robot.
 
 Give the robot a fixed address in the router. If it changes: menu of the integration →
-Reconfigure. Accepted are what `debot` accepts itself: IP addresses, plain names and names
+Reconfigure. Accepted are what `connectivity` accepts itself: IP addresses, plain names and names
 ending in `.local`, `.lan`, `.home`, `.fritz.box`, `.home.arpa`.
 
 ## Entities
@@ -65,13 +65,13 @@ leaves their number the same cannot be noticed.
   [Known issues](known-issues.md#robot-keeps-driving-after-stop). Think of this before
   starting it by automation while nobody is at home.
 - While a fault is reported and the robot is not working, the vacuum shows "error".
-- `debot` has no login. Home Assistant reaches the robot itself, so do not forward the robot's
+- `connectivity` has no login. Home Assistant reaches the robot itself, so do not forward the robot's
   port for access from outside. Whoever may use the vacuum there controls the robot.
 
 ## Tests
 
-`python3 -W ignore -m unittest discover debot/tests` runs the integration against the real `debot` server
+`python3 -W ignore -m unittest discover connectivity/tests` runs the integration against the real `connectivity` server
 with a simulated `deebot`; Home Assistant and `aiohttp` are replaced by small stand-ins
-([test_home_assistant.py](../debot/tests/test_home_assistant.py)). Covered: run, pause, resume,
+([test_home_assistant.py](../connectivity/tests/test_home_assistant.py)). Covered: run, pause, resume,
 station, stop, rooms, changed rooms, settings, sensors, faults, lost connection.
 Not covered: setup dialog, translations, loading in a real Home Assistant.

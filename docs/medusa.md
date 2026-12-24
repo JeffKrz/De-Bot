@@ -1,6 +1,6 @@
 # Firmware interface
 
-How the stock firmware is structured and how `debot` controls it. Valid for firmware 1.4.9.
+How the stock firmware is structured and how `connectivity` controls it. Valid for firmware 1.4.9.
 
 ## Processes
 
@@ -12,7 +12,7 @@ How the stock firmware is structured and how `debot` controls it. Valid for firm
 
 Commands run from the cloud through `medusa` to a ROS service of `deebot`; state runs back as ROS
 topics. `deebot` knows nothing of the Ecovacs servers. Whoever calls the same services controls
-the robot. That is how `debot` works.
+the robot. That is how `connectivity` works.
 
 Without `medusa` these functions are lost: obstacle detection by camera (bumper and lidar remain),
 Ecovacs app and live video, updates, Wi-Fi setup and Wi-Fi LED. The keys on the robot were not
@@ -139,7 +139,7 @@ node names or sign off at the end.
 
 ## Command socket
 
-`mdsctl` talks to `medusa`, and now to `debot`, through `/tmp/mds_cmd.sock`:
+`mdsctl` talks to `medusa`, and now to `connectivity`, through `/tmp/mds_cmd.sock`:
 
 `CFCmd/0.1\0`, `u32` length **big endian**, payload, `\0\0`
 

@@ -1,6 +1,6 @@
-# debot
+# connectivity
 
-`debot` runs on the robot in place of the stock process `medusa` and serves a web app at
+`connectivity` runs on the robot in place of the stock process `medusa` and serves a web app at
 `http://<robot-ip>/`. It needs only the Python 2.7 standard library that is on the robot.
 Installation: [Setup guide](setup.md). Interface to the firmware:
 [Firmware interface](medusa.md).
@@ -11,16 +11,16 @@ Installation: [Setup guide](setup.md). Interface to the firmware:
 
 | Command on the Mac | Effect |
 |---|---|
-| `debot/deploy.sh` | copies the files only |
-| `debot/deploy.sh try` | copies and replaces `medusa` until the next reboot; returns to `medusa` after 15 minutes |
-| `debot/deploy.sh on` | copies and replaces `medusa` permanently |
-| `debot/deploy.sh off` | restores `medusa` |
-| `debot/deploy.sh status` | shows what is running |
+| `connectivity/deploy.sh` | copies the files only |
+| `connectivity/deploy.sh try` | copies and replaces `medusa` until the next reboot; returns to `medusa` after 15 minutes |
+| `connectivity/deploy.sh on` | copies and replaces `medusa` permanently |
+| `connectivity/deploy.sh off` | restores `medusa` |
+| `connectivity/deploy.sh status` | shows what is running |
 
-- `ssh deebot touch /tmp/debot.keep` extends a trial beyond 15 minutes.
+- `ssh deebot touch /tmp/connectivity.keep` extends a trial beyond 15 minutes.
 - `on` creates `/data/autostart/medusa.sh`. While this file exists, the stock scripts do not
   start `medusa`, and `try` does not return to it.
-- Log: `/tmp/log/debot.log`. Schedules: `/data/debot/data/`.
+- Log: `/tmp/log/connectivity.log`. Schedules: `/data/connectivity/data/`.
 
 ## Functions
 
@@ -62,14 +62,14 @@ login.
 | Rooms: name, split, merge, values per room | verified; whether a cleaning uses the values per room is untested |
 | Starting one room | verified |
 | Live picture | verified |
-| Restart of `deebot` while `debot` runs | verified, reconnects by itself |
+| Restart of `deebot` while `connectivity` runs | verified, reconnects by itself |
 | Stop, return to the station | failures seen, see [Known issues](known-issues.md) |
 | Manual control | opening, closing and response verified in the station; driving, brushes and sensors only simulated |
 | Quiet drive | motors stay off: verified; switching on at arrival: untested |
 | Clean everything, zone, pause, resume, resetting wear parts, voice prompts, schedule | untested |
 | Permanent operation across a reboot | untested |
 
-With `debot` running and the robot idle: 14 MB RAM, about 4 % CPU.
+With `connectivity` running and the robot idle: 14 MB RAM, about 4 % CPU.
 
 ## Files
 
@@ -88,7 +88,7 @@ With `debot` running and the robot idle: 14 MB RAM, about 4 % CPU.
 Tests without a robot, against a simulated `deebot`:
 
 ```sh
-python3 -m unittest discover debot/tests
+python3 -m unittest discover connectivity/tests
 ```
 
 ## Camera stream

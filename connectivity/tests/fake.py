@@ -13,7 +13,7 @@ class Fake:
     def __init__(self, master_port=0):
         self.calls, self.fan, self.subs, self.life, self.byroom = [], 1, {}, 10094, 0
         self.work = (0, 0)
-        self.got = []                 # (Topic, Bytes), die debot sendet
+        self.got = []                 # (Topic, Bytes), die connectivity sendet
         box = lambda x0, y0, x1, y1: [x0, y0, x0, y1, x1, y1, x1, y0]
         self.mapid = 1234567890
         self.areas = [[0, b"", 0, box(-450, -700, 0, -100), 0, 1, 1], [1, b"", 0, box(0, -700, 400, -100), 1, 2, 1]]

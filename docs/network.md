@@ -22,14 +22,14 @@ Limits:
 - Therefore also block the device in the router, and check there that no port forwardings, UPnP
   forwardings or IPv6 openings exist.
 
-`debot` takes the time from the router (NTP at the default gateway).
+`connectivity` takes the time from the router (NTP at the default gateway).
 
 ## Open ports
 
 | Port | Process | Login | State |
 |---|---|---|---|
 | 22 | dropbear | key only | open |
-| 80 | `debot` | none | open |
+| 80 | `connectivity` | none | open |
 | 23 | `telnetd` | none, root at once | closed by deleting `/data/autostart/telnet.sh` |
 | 8888 | `goahead`, vendor web server of unknown purpose | unknown | closed by [robot/closeports.sh](../robot/closeports.sh) |
 

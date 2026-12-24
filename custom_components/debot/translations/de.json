@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "De-Bot",
-        "description": "Adresse des Roboters, auf dem debot läuft.",
+        "description": "Adresse des Roboters, auf dem connectivity läuft.",
         "data": {
           "host": "Adresse"
         },
@@ -13,7 +13,7 @@
       }
     },
     "error": {
-      "cannot_connect": "Unter dieser Adresse antwortet kein debot.",
+      "cannot_connect": "Unter dieser Adresse antwortet kein connectivity.",
       "invalid_host": "Bitte nur eine IP-Adresse oder einen Namen im Heimnetz eingeben."
     },
     "abort": {

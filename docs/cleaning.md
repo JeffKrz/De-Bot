@@ -41,7 +41,7 @@ While idle, `deebot` switches all motors off every 10 s, and about once per seco
 brushes draw current. A motor switched on by hand therefore runs for only 0.4 to 1 s.
 
 **Solution:** subscribe to `/motor/ControlMotor` and send the wanted values again after every
-"everything off". `debot` and the WASD tool do this. The shutdown still reaches the motors for a few
+"everything off". `connectivity` and the WASD tool do this. The shutdown still reaches the motors for a few
 milliseconds, which probably causes the audible change in the speed of the main brush. The sender and
 the receiver are in the same process, so it cannot be intercepted over ROS.
 
@@ -50,23 +50,23 @@ motors must then stay off until they are switched on again on purpose.
 
 ## Quiet drive
 
-[debot/quiet.py](../debot/quiet.py) keeps brushes, fan and mop plate off on the way to the chosen rooms
+[connectivity/quiet.py](../connectivity/quiet.py) keeps brushes, fan and mop plate off on the way to the chosen rooms
 or zone and back to the station. The firmware would run them the whole way, and pump water while doing so.
 
-- `debot` answers every "on" from `deebot` with "everything off". Once two readings of the position lie
+- `connectivity` answers every "on" from `deebot` with "everything off". Once two readings of the position lie
   inside a target, it sends the last message of `deebot` again.
 - Normal cleaning resumes at once if the rooms cannot be read, `deebot` changes the task, or the target
   is not reached within 5 minutes.
 - Motors twitch briefly when `deebot` switches them on. With several rooms, only the way to the first
   one is quiet. The function does not apply to "clean everything".
-- If `debot` ends on the way, the motors stay off until the next motor message from `deebot`.
+- If `connectivity` ends on the way, the motors stay off until the next motor message from `deebot`.
 
 Test status: the motors stay off on both ways. Switching on at arrival and a return after a complete
 cleaning are untested.
 
 ## Alternative: patch for the return
 
-Keeps the mop plate off during the return without `debot`. Not in use, because the quiet drive covers
+Keeps the mop plate off during the return without `connectivity`. Not in use, because the quiet drive covers
 the same case. The patch avoids only the brief twitch.
 
 During the return the firmware uses motor mode 2, which leaves the plate running until the robot sees

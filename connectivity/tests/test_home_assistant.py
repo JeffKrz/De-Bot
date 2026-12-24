@@ -196,7 +196,7 @@ class Integration(unittest.TestCase):
         with open(robot.MAPDIR + "/showspotareas.json", "w") as f:
             json.dump({"mapid": cls.f.mapid}, f)
         cls.app = server.App(robot.MAPDIR)
-        # eigener Handler, damit test_debot.py seinen Server behaelt
+        # eigener Handler, damit test_connectivity.py seinen Server behaelt
         cls.srv = server.Server(("127.0.0.1", 0), type("H", (server.Handler,), {"app": cls.app}))
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
         cls.app.robot.start()

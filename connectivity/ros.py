@@ -16,7 +16,7 @@ except ImportError:
 
 MASTER = "http://localhost:11311"
 NODE = "/node"                       # Prozess deebot
-ME = "/debot"
+ME = "/connectivity"
 
 
 class RosError(Exception):

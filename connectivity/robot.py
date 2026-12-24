@@ -9,6 +9,9 @@ import ros
 
 MAPDIR = "/data/FILES/autosave"
 VOICE = "/data/music/DE/default"
+VOLUME = 100                 # ohne Angabe spielt audioDaemon stumm; siehe docs/audio.md
+# Abweichungen je Ansage, z. B. {"119": 20}; liegt nur auf dem Roboter und wirkt sofort
+VOLUMES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "volumes.json")
 
 WORK = ("/task/WorkManage", "ef9bcaf6bd18298a5c826e0a2ef8809f")
 ROBOT = ("/task/RobotManage", "cfd9e920d932894ddac5afdaed914536")
@@ -197,7 +200,8 @@ class Robot(object):
     def play(self, number):
         f = "%s/%d.ogg" % (VOICE, number)
         if self.sound and os.path.exists(f):
-            self.audio({"fileList": [{"path": f}], "audioType": 3})
+            self.audio({"fileList": [{"path": f}], "audioType": 3,
+                        "volume": load(VOLUMES, {}).get(str(number), VOLUME)})
 
     @staticmethod
     def audio(msg):

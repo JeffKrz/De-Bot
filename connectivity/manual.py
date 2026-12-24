@@ -10,7 +10,7 @@ Waechterprozess haelt an, falls der Fahrprozess selbst stirbt.
 
 Der Strom fuer Raeder und Lidar wird nur zusammen geschaltet, so wie deebot es selbst
 macht, und nur im Leerlauf: Ohne Lidar verliert deebot die Position, und Strom weg
-waehrend einer Fahrt laesst es haengen (docs/debot.md).
+waehrend einer Fahrt laesst es haengen (docs/connectivity.md).
 """
 from __future__ import print_function, unicode_literals
 import json, os, select, signal, struct, subprocess, sys, threading, time
@@ -186,7 +186,7 @@ def guard(ready, life):
     os.close(0)
     os.close(1)
     try:
-        w = Wheels("/debot_guard")
+        w = Wheels("/connectivity_guard")
         os.write(ready, b"g")
         os.close(ready)
         if os.read(life, 1) != b"x":              # x: ordentlich beendet
@@ -285,7 +285,7 @@ def main():
         signal.signal(s, lambda *_: sys.exit(0))
     w, text, off = None, "Die Steuerung ist abgestürzt", False
     try:
-        w = Wheels("/debot")
+        w = Wheels("/connectivity")
         if not os.read(up_r, 1):
             raise ros.RosError("Wächter startet nicht")
         w.listen()

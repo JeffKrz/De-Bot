@@ -1,4 +1,4 @@
-"""De-Bot: Deebot T9 AIVI with the debot server, without the Ecovacs cloud."""
+"""De-Bot: Deebot T9 AIVI with the connectivity server, without the Ecovacs cloud."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_create_background_task(hass, coordinator.listen(), "debot events")
+    entry.async_create_background_task(hass, coordinator.listen(), "connectivity events")
     return True
 
 

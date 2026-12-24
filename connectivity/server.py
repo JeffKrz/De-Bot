@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""debot: Ersatz fuer medusa. Laeuft auf dem Roboter, ohne Ecovacs-Server.
+"""connectivity: Ersatz fuer medusa. Laeuft auf dem Roboter, ohne Ecovacs-Server.
 
 python server.py [--port 80] [--data ORDNER] [--mds SOCKET]
 Ohne --mds bleibt medusas Befehls-Socket unberuehrt (Betrieb neben medusa).
@@ -311,7 +311,7 @@ def main():
     app.robot.start()
     app.quiet.start()
     schedule.Scheduler(app.plan, app.job).start()
-    print("debot laeuft auf Port %d" % a.port)
+    print("connectivity laeuft auf Port %d" % a.port)
     server.serve_forever()
 
 

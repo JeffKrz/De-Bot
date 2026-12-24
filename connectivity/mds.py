@@ -12,7 +12,7 @@ MAGIC = b"CFCmd/0.1\0"
 
 def answer(robot, elem, msg):
     if elem == "sys0" and "get_fw_manfest" in msg:
-        return {"ret": "ok", "fw_arm": "1.4.9", "product": "debot"}
+        return {"ret": "ok", "fw_arm": "1.4.9", "product": "connectivity"}
     if elem == "audio0" and msg.get("cmd") == "play" and "file_number" in msg:
         robot.play(int(msg["file_number"]))
         return {"ret": "ok"}

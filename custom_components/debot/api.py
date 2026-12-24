@@ -1,4 +1,4 @@
-"""Client for the HTTP interface of debot/server.py. Does not depend on Home Assistant."""
+"""Client for the HTTP interface of connectivity/server.py. Does not depend on Home Assistant."""
 
 from __future__ import annotations
 
@@ -9,23 +9,23 @@ from typing import Any
 
 import aiohttp
 
-# Same names that debot accepts in the Host header, see HOST in server.py
+# Same names that connectivity accepts in the Host header, see HOST in server.py
 HOST = re.compile(
     r"(\d+\.\d+\.\d+\.\d+|[\w-]+|[\w-]+\.(local|lan|home|fritz\.box|home\.arpa))(:\d+)?",
     re.ASCII,
 )
 READ = aiohttp.ClientTimeout(total=15)
 COMMAND = aiohttp.ClientTimeout(total=30)
-# debot sends the state at least every 15 s, silence means the connection is dead
+# connectivity sends the state at least every 15 s, silence means the connection is dead
 EVENTS = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=40)
 
 
 class DebotError(Exception):
-    """debot is unreachable or refused; the text is meant for the user."""
+    """connectivity is unreachable or refused; the text is meant for the user."""
 
 
 def clean_host(text: str) -> str | None:
-    """Reduce an address or URL to host[:port], None if debot would not accept it."""
+    """Reduce an address or URL to host[:port], None if connectivity would not accept it."""
     host = re.sub(r"^http://", "", text.strip(), flags=re.IGNORECASE).rstrip("/").lower()
     return host if HOST.fullmatch(host) else None
 
@@ -51,7 +51,7 @@ class DebotClient:
                 data = await response.json()
                 status = response.status
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-            raise DebotError(f"debot nicht erreichbar: {err or type(err).__name__}") from err
+            raise DebotError(f"connectivity nicht erreichbar: {err or type(err).__name__}") from err
         if status != 200:
             text = data.get("error") if isinstance(data, dict) else None
             raise DebotError(text or f"HTTP {status}")
@@ -61,7 +61,7 @@ class DebotClient:
         """Read the current state."""
         data = await self._request("GET", "/api/state", READ)
         if not isinstance(data, dict) or "online" not in data or "state" not in data:
-            raise DebotError("Unter dieser Adresse antwortet kein debot")
+            raise DebotError("Unter dieser Adresse antwortet kein connectivity")
         return data
 
     async def rooms(self) -> tuple[int | None, list[dict[str, Any]]]:

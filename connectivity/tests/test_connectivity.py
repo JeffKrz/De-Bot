@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""python3 -m unittest discover debot/tests"""
+"""python3 -m unittest discover connectivity/tests"""
 import base64, json, os, socket, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")]
 import fake, manual, mds, quiet, robot, ros, schedule, server, video
@@ -20,6 +20,24 @@ def wait(f, t=8):
 
 class Bytes(unittest.TestCase):
     """Gegen die von medusa mitgeschnittenen Anfragen (dort nicht belegte Bytes auf 0)."""
+
+    def test_voice_has_volume(self):
+        sent, old = [], (robot.VOICE, robot.VOLUMES, robot.Robot.audio)
+        with tempfile.TemporaryDirectory() as d:
+            for n in (119, 178):
+                open(os.path.join(d, "%d.ogg" % n), "w").close()
+            robot.VOICE, robot.VOLUMES = d, os.path.join(d, "volumes.json")
+            robot.Robot.audio = staticmethod(sent.append)
+            try:
+                robot.Robot()._audio(struct.pack("<II", 1, 178))       # ohne Datei
+                with open(robot.VOLUMES, "w") as f:
+                    f.write('{"119": 20}')
+                robot.Robot()._audio(struct.pack("<III", 2, 178, 119))
+            finally:
+                robot.VOICE, robot.VOLUMES = old[:2]
+                robot.Robot.audio = staticmethod(old[2])
+        # ohne Lautstaerke bleibt audioDaemon stumm
+        self.assertEqual([m["volume"] for m in sent], [robot.VOLUME, robot.VOLUME, 20])
 
     def test_work(self):
         z = b"\0"
@@ -383,7 +401,7 @@ os.write(1, struct.pack(">I", len(d)) + d)
         self.assertTrue(wait(lambda: not self.app.robot.s["errors"]))
 
     def test_mds(self):
-        path = "/tmp/debot_test_%d.sock" % os.getpid()
+        path = "/tmp/connectivity_test_%d.sock" % os.getpid()
         mds.start(self.app.robot, path)
         try:
             c = socket.socket(socket.AF_UNIX)

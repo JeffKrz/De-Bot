@@ -14,7 +14,7 @@ robot until the first two are solved.
 ## Restarting deebot
 
 Several faults are cleared by a restart of `deebot`. The stock script starts it again within
-seconds, the stored map is kept, and `debot` reconnects by itself.
+seconds, the stored map is kept, and `connectivity` reconnects by itself.
 
 ```sh
 ssh deebot 'killall -9 deebot'
@@ -35,13 +35,13 @@ wheel commands, about 100 per second. Why the stop does not reach it is unknown.
 1. Cut the power of wheels and lidar (`/lds/ControlLds` type 1):
 
    ```sh
-   ssh deebot 'cd /data/debot && python -c "import manual, time; w = manual.Wheels(\"/debot_off\"); w.power(False); time.sleep(0.5); w.pub.close()"'
+   ssh deebot 'cd /data/connectivity && python -c "import manual, time; w = manual.Wheels(\"/connectivity_off\"); w.power(False); time.sleep(0.5); w.pub.close()"'
    ```
 
 2. Check that `deebot` no longer sends wheel commands. This must end with a timeout error:
 
    ```sh
-   ssh deebot 'cd /data/debot && python -c "import ros; print(repr(ros.once(\"/wheel/SetWheelSpeed\", 3)))"'
+   ssh deebot 'cd /data/connectivity && python -c "import ros; print(repr(ros.once(\"/wheel/SetWheelSpeed\", 3)))"'
    ```
 
 3. Switch the power on again: the command from step 1 with `w.power(True)`.
@@ -98,7 +98,7 @@ end them.
 | Approach | Why it does not work |
 |---|---|
 | Driving with the app command `move` | works only in a prepared remote session; after a pause, commands are ignored without an error for minutes. Use the [wheel topic](drive-control.md#wheels) |
-| Driving with the lidar switched off | works, but `deebot` can lose its position. `debot` switches both on together |
+| Driving with the lidar switched off | works, but `deebot` can lose its position. `connectivity` switches both on together |
 | Switching brushes on once while idle | the firmware switches them off again after 0.4 to 1 s, see [Cleaning motors](cleaning.md#idle-shutdown) |
 | Controlling motors with raw `MA` frames on `/protocol/SendSAData` | the firmware compares the echo and restores its own values |
 | Ending `medusa` alone | its start script then kills `deebot`. End the script first |
@@ -111,7 +111,7 @@ end them.
 
 | Log on the robot | Content |
 |---|---|
-| `/tmp/log/debot.log` | `debot`: commands, state changes |
+| `/tmp/log/connectivity.log` | `connectivity`: commands, state changes |
 | `/tmp/log/erg_log.txt` | navigation and cleaning |
 | `/tmp/log/docking.txt` | return and station search |
 

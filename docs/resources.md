@@ -31,14 +31,14 @@ NAND, 476 MiB. Only `/data` is writable in normal operation.
 | `deebot` | 92 MB |
 | roscore and rosmaster | 38 MB |
 | `medusa`, omitted after the conversion | 52 MB |
-| `debot` | 14 MB |
+| `connectivity` | 14 MB |
 
 About 260 MB were available with `medusa` running. The need during a cleaning was not measured. `/tmp`,
 `/run` and `/dev/shm` use RAM; `/tmp` may grow to 244 MB and would then exhaust the memory.
 
 ## CPU
 
-4 cores, about 80 % idle with the WASD tool connected. `debot` uses about 4 %.
+4 cores, about 80 % idle with the WASD tool connected. `connectivity` uses about 4 %.
 
 ## Firmware updates
 

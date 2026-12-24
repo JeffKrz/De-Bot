@@ -28,7 +28,7 @@ async def async_setup_entry(
 
 
 class DebotVacuum(DebotEntity, StateVacuumEntity):
-    """Deebot controlled through debot."""
+    """Deebot controlled through connectivity."""
 
     _attr_name = None
     _attr_fan_speed_list = FAN_SPEEDS

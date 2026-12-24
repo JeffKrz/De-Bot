@@ -40,7 +40,7 @@ set either, so raw pictures look yellow-green.
 
 ## Live picture
 
-`wasd/camera.py` serves both the WASD tool and `debot`: `v4l2-ctl` → FIFO in `/tmp` → crop to 608x320 →
+`wasd/camera.py` serves both the WASD tool and `connectivity`: `v4l2-ctl` → FIFO in `/tmp` → crop to 608x320 →
 `libjpeg.so.9` → stdout. It controls the exposure, restores the sensor values at the end and stores
 nothing on the robot. The browser corrects the white balance.
 

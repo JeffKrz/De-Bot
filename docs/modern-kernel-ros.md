@@ -73,7 +73,7 @@ Ubuntu 26.04 is tier 1 (S).
   one is needed (A).
 - **`deebot` speaks only ROS 1.** The official `ros1_bridge` needs ROS 1 and does not support
   Ubuntu 24.04 or newer (S). A small translator of our own, like the ROS 1 code in
-  `debot/ros.py`, is the better way (A).
+  `connectivity/ros.py`, is the better way (A).
 
 ## Benefits (A)
 
