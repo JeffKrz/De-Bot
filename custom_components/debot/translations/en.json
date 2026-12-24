@@ -1,0 +1,83 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "De-Bot",
+        "description": "Address of the robot that runs debot.",
+        "data": {
+          "host": "Host"
+        },
+        "data_description": {
+          "host": "IP address or name in the home network, e.g. 192.168.178.50"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "No debot answers at this address.",
+      "invalid_host": "Enter only an IP address or a name in the home network."
+    },
+    "abort": {
+      "already_configured": "This robot is already configured.",
+      "reconfigure_successful": "The address was changed."
+    }
+  },
+  "entity": {
+    "vacuum": {
+      "vacuum": {
+        "state_attributes": {
+          "fan_speed": {
+            "state": {
+              "quiet": "Quiet",
+              "normal": "Normal",
+              "strong": "Strong",
+              "max": "Max"
+            }
+          }
+        }
+      }
+    },
+    "select": {
+      "water": {
+        "name": "Water level"
+      },
+      "count": {
+        "name": "Passes"
+      }
+    },
+    "sensor": {
+      "battery": {
+        "name": "Battery"
+      },
+      "charge": {
+        "name": "Charging",
+        "state": {
+          "no": "Not charging",
+          "charging": "Charging",
+          "full": "Full",
+          "error": "Error"
+        }
+      },
+      "message": {
+        "name": "Message"
+      },
+      "brush": {
+        "name": "Main brush"
+      },
+      "side": {
+        "name": "Side brushes"
+      },
+      "filter": {
+        "name": "Filter"
+      },
+      "runs": {
+        "name": "Cleanings"
+      },
+      "hours": {
+        "name": "Cleaning time"
+      },
+      "area": {
+        "name": "Cleaned area"
+      }
+    }
+  }
+}

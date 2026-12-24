@@ -1,0 +1,83 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "De-Bot",
+        "description": "Adresse des Roboters, auf dem debot läuft.",
+        "data": {
+          "host": "Adresse"
+        },
+        "data_description": {
+          "host": "IP-Adresse oder Name im Heimnetz, z. B. 192.168.178.50"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Unter dieser Adresse antwortet kein debot.",
+      "invalid_host": "Bitte nur eine IP-Adresse oder einen Namen im Heimnetz eingeben."
+    },
+    "abort": {
+      "already_configured": "Dieser Roboter ist schon eingerichtet.",
+      "reconfigure_successful": "Die Adresse wurde geändert."
+    }
+  },
+  "entity": {
+    "vacuum": {
+      "vacuum": {
+        "state_attributes": {
+          "fan_speed": {
+            "state": {
+              "quiet": "Leise",
+              "normal": "Normal",
+              "strong": "Stark",
+              "max": "Max"
+            }
+          }
+        }
+      }
+    },
+    "select": {
+      "water": {
+        "name": "Wassermenge"
+      },
+      "count": {
+        "name": "Durchgänge"
+      }
+    },
+    "sensor": {
+      "battery": {
+        "name": "Akku"
+      },
+      "charge": {
+        "name": "Laden",
+        "state": {
+          "no": "Lädt nicht",
+          "charging": "Lädt",
+          "full": "Voll",
+          "error": "Fehler"
+        }
+      },
+      "message": {
+        "name": "Meldung"
+      },
+      "brush": {
+        "name": "Hauptbürste"
+      },
+      "side": {
+        "name": "Seitenbürsten"
+      },
+      "filter": {
+        "name": "Filter"
+      },
+      "runs": {
+        "name": "Reinigungen"
+      },
+      "hours": {
+        "name": "Reinigungszeit"
+      },
+      "area": {
+        "name": "Gereinigte Fläche"
+      }
+    }
+  }
+}
