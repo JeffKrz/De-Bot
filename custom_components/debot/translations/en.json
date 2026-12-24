@@ -78,6 +78,16 @@
       "area": {
         "name": "Cleaned area"
       }
+    },
+    "camera": {
+      "camera": {
+        "name": "Camera"
+      }
+    },
+    "image": {
+      "map": {
+        "name": "Map"
+      }
     }
   }
 }

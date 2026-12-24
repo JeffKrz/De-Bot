@@ -78,6 +78,16 @@
       "area": {
         "name": "Gereinigte Fläche"
       }
+    },
+    "camera": {
+      "camera": {
+        "name": "Kamera"
+      }
+    },
+    "image": {
+      "map": {
+        "name": "Karte"
+      }
     }
   }
 }

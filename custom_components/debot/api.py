@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 import json
 import re
@@ -18,6 +19,9 @@ READ = aiohttp.ClientTimeout(total=15)
 COMMAND = aiohttp.ClientTimeout(total=30)
 # connectivity sends the state at least every 15 s, silence means the connection is dead
 EVENTS = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=40)
+# The first picture takes about 1.5 s
+CAMERA = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=9)
+MAX_PICTURE = 1_000_000
 
 
 class DebotError(Exception):
@@ -64,9 +68,17 @@ class DebotClient:
             raise DebotError("Unter dieser Adresse antwortet kein connectivity")
         return data
 
+    async def map(self) -> dict[str, Any]:
+        """Read the map: grid, rooms, station."""
+        return await self._request("GET", "/api/map", READ)
+
+    async def trace(self) -> list[list[int]]:
+        """Read the path of the current or last run."""
+        return await self._request("GET", "/api/trace", READ)
+
     async def rooms(self) -> tuple[int | None, list[dict[str, Any]]]:
         """Read map number and rooms."""
-        data = await self._request("GET", "/api/map", READ)
+        data = await self.map()
         try:
             return data["id"], [
                 {"id": r["id"], "name": r["name"] or f"Raum {r['id'] + 1}"}
@@ -90,3 +102,25 @@ class DebotClient:
                         yield json.loads(line[6:])
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
             raise DebotError(f"Verbindung verloren: {err or type(err).__name__}") from err
+
+    async def pictures(self) -> AsyncIterator[bytes]:
+        """Yield JPEGs. The robot films only while this runs, so close it when done."""
+        try:
+            async with self._session.get(
+                self.url + "/api/camera", headers={"X-Debot": "1"}, timeout=CAMERA
+            ) as response:
+                if response.status != 200:
+                    data = await response.json()
+                    raise DebotError(data.get("error") or f"HTTP {response.status}")
+                while True:
+                    size = int.from_bytes(await response.content.readexactly(4), "big")
+                    if not 0 < size <= MAX_PICTURE:
+                        raise DebotError("Kamerabild unlesbar")
+                    yield await response.content.readexactly(size)
+        except (
+            aiohttp.ClientError,
+            asyncio.IncompleteReadError,
+            TimeoutError,
+            ValueError,
+        ) as err:
+            raise DebotError(f"Kamera unterbrochen: {err or type(err).__name__}") from err

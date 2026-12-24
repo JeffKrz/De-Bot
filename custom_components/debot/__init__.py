@@ -10,7 +10,13 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import DebotClient
 from .coordinator import DebotCoordinator
 
-PLATFORMS = [Platform.SELECT, Platform.SENSOR, Platform.VACUUM]
+PLATFORMS = [
+    Platform.CAMERA,
+    Platform.IMAGE,
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.VACUUM,
+]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

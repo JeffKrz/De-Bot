@@ -34,6 +34,7 @@ class DebotCoordinator(DataUpdateCoordinator):
             hass, _LOGGER, config_entry=entry, name=DOMAIN, always_update=False
         )
         self.client = client
+        self.live: dict[str, Any] = {}  # everything, also the position
         self.map_id: int | None = None
         self.rooms: list[dict[str, Any]] | None = None  # None: not read yet
         self._rooms_key: tuple | None = None
@@ -48,7 +49,8 @@ class DebotCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
-            return self._pick(await self.client.state())
+            self.live = await self.client.state()
+            return self._pick(self.live)
         except DebotError as err:
             raise UpdateFailed(str(err)) from err
 
@@ -57,6 +59,7 @@ class DebotCoordinator(DataUpdateCoordinator):
         while True:
             try:
                 async for state in self.client.events():
+                    self.live = state
                     data = self._pick(state)
                     if data != self.data or not self.last_update_success:
                         self.async_set_updated_data(data)

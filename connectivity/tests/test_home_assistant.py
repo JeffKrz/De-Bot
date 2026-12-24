@@ -4,10 +4,11 @@
 Home Assistant und aiohttp sind hier nur knapp nachgebaut (ohne Installation lauffaehig).
 Das prueft unsere Logik und das Protokoll, nicht das Zusammenspiel mit Home Assistant.
 """
-import asyncio, enum, importlib, json, os, sys, tempfile, threading, types, unittest
+import asyncio, enum, importlib, itertools, json, os, sys, tempfile, struct, threading, types, unittest
 import urllib.error, urllib.request
+from xml.etree import ElementTree
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")]
-import fake, robot, ros, server
+import fake, robot, ros, server, video
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "custom_components")
 
@@ -30,6 +31,12 @@ class Response:
             if not line:
                 return
             yield line
+
+    async def readexactly(self, n):
+        data = await asyncio.to_thread_(lambda: self.r.read(n))
+        if len(data) < n:
+            raise asyncio.IncompleteReadError(data, n)
+        return data
 
 
 class Request:
@@ -57,8 +64,20 @@ class Session:
     def request(self, method, url, json=None, headers=None, timeout=None):
         return Request(method, url, json, headers)
 
-    def get(self, url, timeout=None):
-        return Request("GET", url, None, None)
+    def get(self, url, headers=None, timeout=None):
+        return Request("GET", url, None, headers)
+
+
+class StreamResponse:
+    """Zuschauer, der nach fuenf Bildern geht."""
+    async def prepare(self, request):
+        request.append(self)
+        self.parts = []
+
+    async def write(self, data):
+        if len(self.parts) == 5:
+            raise ConnectionResetError
+        self.parts.append(data)
 
 
 async def _thread(f):
@@ -125,6 +144,18 @@ class Segment:
         self.id, self.name = id, name
 
 
+class Image:
+    def __init__(self, hass):
+        pass
+
+
+class NoPicture:
+    """Pillow fehlt hier: die Bilder gehen unveraendert durch."""
+    @staticmethod
+    def open(f):
+        raise OSError
+
+
 class HomeAssistantError(Exception):
     pass
 
@@ -137,11 +168,21 @@ class UpdateFailed(Exception):
     pass
 
 
+CLOCK = itertools.count(1)
+
+
 def install():
     Activity = enum.Enum("VacuumActivity", "CLEANING DOCKED IDLE PAUSED RETURNING ERROR")
     Feature = enum.IntFlag("Feature", "STATE START PAUSE STOP RETURN_HOME FAN_SPEED LOCATE CLEAN_AREA")
     empty = lambda n: type(n, (), {})
     mods = {
+        "PIL": dict(Image=NoPicture),
+        "aiohttp.web": dict(StreamResponse=StreamResponse, Request=list),
+        "homeassistant.util": {},
+        "homeassistant.util.dt": dict(utcnow=lambda: next(CLOCK)),
+        "homeassistant.helpers.event": dict(async_track_time_interval=None),
+        "homeassistant.components.image": dict(ImageEntity=Image),
+        "homeassistant.components.camera": dict(Camera=empty("Camera")),
         "aiohttp": dict(ClientError=ClientError, ClientSession=Session, ClientTimeout=lambda **k: k),
         "homeassistant": {}, "homeassistant.components": {}, "homeassistant.helpers": {},
         "homeassistant.config_entries": dict(ConfigEntry=empty("ConfigEntry")),
@@ -165,6 +206,9 @@ def install():
         m = sys.modules[name] = types.ModuleType(name)
         m.__dict__.update(content)
         m.__path__ = []
+        parent, _, child = name.rpartition(".")
+        if parent:
+            setattr(sys.modules.setdefault(parent, m), child, m)
 
 
 class Entry:
@@ -184,7 +228,15 @@ class Hass:
     async def async_forward_entry_setups(self, entry, platforms):
         for p in platforms:
             await importlib.import_module("debot." + p).async_setup_entry(
-                self, entry, lambda es: self.entities.update((e._attr_translation_key, e) for e in es))
+                self, entry, self.add)
+
+    def add(self, entities):
+        for e in entities:
+            e.hass = self
+            self.entities[e._attr_translation_key] = e
+
+    async def async_add_executor_job(self, f, *a):
+        return await asyncio.to_thread_(lambda: f(*a))
 
 
 class Integration(unittest.TestCase):
@@ -324,6 +376,92 @@ class Integration(unittest.TestCase):
                 await self.c.command("set", key="fan", value=9)
             self.assertEqual(str(e.exception), "Wert ungültig")
         self.run_with(t)
+
+    def test_map(self):
+        async def t():
+            m = self.hass.entities["map"]
+            m.async_write_ha_state = lambda: None
+            await self.c.command("name", map=self.f.mapid, room=0, name="A<b>&\"ä")
+            await self.until(lambda: self.c.rooms[0]["name"].startswith("A"))
+            m._tick(None)
+            self.f.publish("/prediction/PredictPose", b"\0" * 44 + struct.pack("<3f", 200, -300, 0.5))
+            await self.until(lambda: self.c.live["pose"] == [200, -300, 0.5])
+            first, svg = m._attr_image_last_updated, await m.async_image()
+            if os.environ.get("KARTE"):
+                with open(os.environ["KARTE"], "wb") as f:
+                    f.write(svg)
+            root = ElementTree.fromstring(svg)
+            tags = [e.tag.rpartition("}")[2] for e in root.iter()]
+            self.assertEqual((tags.count("polygon"), tags.count("image"), tags.count("circle")), (2, 1, 0))
+            self.assertIn("A<b>&\"ä", [e.text for e in root.iter()])       # Raumnamen sind maskiert
+            m._tick(None)                                   # in Ruhe zittert nur die Position
+            self.assertEqual(m._attr_image_last_updated, first)
+            self.assertIs(await m.async_image(), svg)       # nicht noch einmal gezeichnet
+            await self.v.async_start()
+            await self.activity("CLEANING")
+            for x in (0, 200):
+                self.f.publish("/prediction/PredictPose", b"\0" * 44 + struct.pack("<3f", x, -300, 0.5))
+                await self.until(lambda: self.c.live["pose"][0] == x)
+                await asyncio.sleep(0.6)
+            m._tick(None)
+            self.assertNotEqual(m._attr_image_last_updated, first)
+            svg = await m.async_image()
+            self.assertIn(b"<circle", svg)
+            self.assertIn(b"<polyline", svg)
+            if os.environ.get("KARTE"):
+                with open(os.environ["KARTE"], "wb") as f:
+                    f.write(svg)
+            await self.v.async_stop()
+            await self.activity("DOCKED")
+            await self.c.command("name", map=self.f.mapid, room=0, name="")
+        self.run_with(t)
+
+    def test_empty_map(self):
+        draw = importlib.import_module("debot.render").draw
+        self.assertIn("Noch keine Karte".encode(), draw({"grid": None, "rooms": []}, [], {}))
+
+    def test_camera(self):
+        async def t():
+            grab = os.path.join(robot.MAPDIR, "camera.py")
+            with open(grab, "w") as f:
+                f.write("""import os, select, struct, sys
+n = 0
+while not select.select([0], [], [], 0.03)[0]:
+    n += 1
+    d = b"bild%d" % n
+    os.write(1, struct.pack(">I", len(d)) + d)
+""")
+            cam, e = video.Camera(grab), self.hass.entities["camera"]
+            self.app.camera = cam
+            off = lambda: cam.viewers == 0 and cam.proc is None
+            self.assertTrue((await e.async_camera_image()).startswith(b"bild"))
+            await self.until(off)                           # Kamera ist nach dem Einzelbild wieder aus
+            same = await e.async_camera_image()
+            self.assertTrue(off())                          # frisches Bild wird wiederverwendet
+            self.assertEqual(same, e._last)
+            seen = []
+            with self.assertRaises(ConnectionResetError):
+                await e.handle_async_mjpeg_stream(seen)
+            self.assertIn(b"Content-Type: image/jpeg\r\nContent-Length: 5\r\n\r\nbild", seen[0].parts[0])
+            self.assertEqual(len(set(seen[0].parts)), 5)
+            await self.until(off)                           # Zuschauer weg, Kamera aus
+            with open(grab, "w") as f:
+                f.write("""import os, struct
+d = b'{"error": "Kamera wird schon benutzt"}'
+os.write(1, struct.pack(">I", len(d)) + d)
+""")
+            e._last = None
+            with self.assertRaisesRegex(HomeAssistantError, "Kamera wird schon benutzt"):
+                await e.async_camera_image()
+            self.assertIsNone(await e.handle_async_mjpeg_stream([]))
+        self.run_with(t)
+
+    def test_white_balance(self):
+        b = importlib.import_module("debot.camera").Balance()
+        b.measure(bytes([100, 150, 80] * 100 + [255, 255, 255] * 100))      # gelbgruen, Rest ueberbelichtet
+        t = b.table()
+        self.assertEqual((t[100], t[256 + 150], t[512 + 80]), (150, 150, 150))
+        self.assertEqual((len(t), t[255]), (768, 255))
 
     def test_reconnect(self):
         async def t():
